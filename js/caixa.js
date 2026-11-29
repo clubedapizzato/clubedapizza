@@ -882,8 +882,7 @@ function linhasPedido(p) {
     if (it.obs) txt += ` (obs: ${it.obs})`;
     l.push({ txt, valor: r2(Preco.unitario(it) * q) });
   });
-  const sc = Preco.saches(itens, p.cortesiaPorPizza || 0);
-  if (sc.qtd) l.push({ txt: `Sachês: ${Preco.listaSaches(itens)}${sc.gratis ? ` (${sc.gratis} grátis)` : ''}`, valor: sc.valor });
+  // sachês não aparecem no extrato (pedido do dono); o valor cobrado continua dentro do total da compra
   if (p.taxaEntrega) l.push({ txt: 'Taxa de entrega', valor: p.taxaEntrega });
   if (p.desconto && p.desconto.valor) l.push({ txt: `Desconto${p.desconto.motivo ? ' (' + p.desconto.motivo + ')' : ''}`, valor: -p.desconto.valor });
   if (p.obs) l.push({ txt: `Obs.: ${p.obs}` });
