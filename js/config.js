@@ -49,13 +49,13 @@ window.CONFIG = {
 
   /* Equipe: e-mail de login (Firebase → Authentication → Usuários) → nome e papel.
      papel: 'entregador' (página entregador.html) | 'cozinha' | 'admin'.
-     dono: true → o WhatsApp ao cliente abre direto no aparelho dele. Entregador sem "dono" manda as
-     mensagens para a fila da cozinha (💬 Mensagens a enviar), que envia pelo WhatsApp da loja.
+     O entregador (inclusive o dono) nunca abre o WhatsApp do cliente no celular: as mensagens de
+     saída / entregue / não entregue vão para a fila da cozinha (💬 Mensagens a enviar), que envia pelo WhatsApp da loja.
      Quem NÃO estiver aqui continua entrando normalmente como cozinha.
      Novo entregador: crie o usuário no Firebase e acrescente uma linha, ex.:
      'joao@clubedapizzato.com.br': { nome: 'João Silva', papel: 'entregador' }, */
   equipe: {
-    'entregador.henrique@clubedapizzato.com.br': { nome: 'Henrique de Almeida', papel: 'entregador', dono: true }
+    'entregador.henrique@clubedapizzato.com.br': { nome: 'Henrique de Almeida', papel: 'entregador' }
   },
 
   /* Banco de dados em tempo real (Firebase).
