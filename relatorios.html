@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="img/cdp-icone-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="img/cdp-icone-192.png">
 <link rel="apple-touch-icon" href="img/cdp-icone-180.png">
-<link rel="stylesheet" href="css/app.css?v=20261214">
+<link rel="stylesheet" href="css/app.css?v=20261215">
 <style>
 main{max-width:1100px;padding-bottom:30px}
 .topo .in{max-width:1100px}
@@ -311,6 +311,18 @@ details summary{cursor:pointer;font-weight:700;font-size:13px;margin-top:10px;co
         <div id="relIns" style="margin-top:10px"></div>
       </div>
     </section>
+
+    <!-- ================= ENTREGADORES ================= -->
+    <section id="aba-equipe" class="hide">
+      <div class="card">
+        <h2>🛵 Entregadores</h2>
+        <div class="muted">Cada entregador entra na página <b>entregador.html</b> com o e-mail e a senha cadastrados aqui. O login é criado na hora (Firebase → Authentication), sem precisar abrir o console.</div>
+        <div class="acoesTopo" style="margin:12px 0 0">
+          <button class="btn" onclick="editarMembro(null)">🆕 Novo entregador</button>
+        </div>
+        <div id="listaEquipe" class="rolar" style="margin-top:12px"></div>
+      </div>
+    </section>
   </div>
 </main>
 <footer class="rodape">2024-2026 Clube da Pizza Delivery. Todos os direitos reservados.</footer>
@@ -322,11 +334,11 @@ details summary{cursor:pointer;font-weight:700;font-size:13px;margin-top:10px;co
 <div class="tip" id="tip"></div>
 <div id="toast"></div>
 
-<script src="js/config.js?v=20261214"></script>
-<script src="js/cardapio.js?v=20261214"></script>
-<script src="js/db.js?v=20261214"></script>
-<script src="js/catalogo.js?v=20261214"></script>
-<script src="js/ficha.js?v=20261214"></script>
+<script src="js/config.js?v=20261215"></script>
+<script src="js/cardapio.js?v=20261215"></script>
+<script src="js/db.js?v=20261215"></script>
+<script src="js/catalogo.js?v=20261215"></script>
+<script src="js/ficha.js?v=20261215"></script>
 <script>
 let periodo = 'hoje';
 let pedidos = [];
@@ -372,9 +384,10 @@ document.getElementById('senha').addEventListener('keydown', e => { if (e.key ==
 function mostrarAba(a) {
   aba = a;
   try { localStorage.setItem('cdp_gestao_aba', a); } catch { }
-  document.getElementById('abas').innerHTML = [['relatorios', '📊 Relatórios'], ['produtos', '📦 Produtos & Estoque'], ['fichas', '📋 Ficha técnica'], ['insumos', '🧂 Estoque de insumos']]
+  document.getElementById('abas').innerHTML = [['relatorios', '📊 Relatórios'], ['produtos', '📦 Produtos & Estoque'], ['fichas', '📋 Ficha técnica'], ['insumos', '🧂 Estoque de insumos'], ['equipe', '🛵 Entregadores']]
     .map(([id, n]) => `<button class="tab ${id === a ? 'on' : ''}" onclick="mostrarAba('${id}')">${n}</button>`).join('');
-  ['relatorios', 'produtos', 'fichas', 'insumos'].forEach(x => document.getElementById('aba-' + x).classList.toggle('hide', x !== a));
+  ['relatorios', 'produtos', 'fichas', 'insumos', 'equipe'].forEach(x => document.getElementById('aba-' + x).classList.toggle('hide', x !== a));
+  if (a === 'equipe') abrirAbaEquipe();
   if (a === 'fichas') renderAbaFichas();
   if (a === 'insumos') { renderAbaInsumos(); carregarHistIns(); if (!document.getElementById('relIns').innerHTML) carregarRelIns(); }
   if (a === 'produtos') { renderProdutos(); if (!document.getElementById('movs').innerHTML) carregarMov(); }
@@ -1412,6 +1425,80 @@ function sincronizarCustoEsfirras() {
       if (Math.abs(v - (Number(d.custoUnitario) || 0)) > 0.00005) { try { await DB.salvarProduto(d.id, { custoUnitario: v }); } catch (e) { console.error(e); } }
     }
   }, 1200);
+}
+
+/* ---------------- ENTREGADORES (equipe/{email}) ---------------- */
+let pararEquipe = null, membroEditando = null;
+const foneFmt = t => { const d = String(t || '').replace(/\D/g, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t || ''; };
+async function abrirAbaEquipe() {
+  renderEquipe();
+  if (!pararEquipe) pararEquipe = await DB.observarEquipe(() => renderEquipe(), e => {
+    document.getElementById('listaEquipe').innerHTML = `<div class="alerta">🔴 ${esc(DB.mensagemErro(e))}</div>`;
+  });
+}
+// quantas entregas cada um fez nos pedidos carregados no relatório (período escolhido)
+const entregasDe = email => pedidos.filter(p => p.status === 'entregue' && p.entregador && String(p.entregador.email || '').toLowerCase() === email).length;
+function renderEquipe() {
+  const l = Equipe.todos().filter(m => m.papel === 'entregador');
+  document.getElementById('listaEquipe').innerHTML = !l.length ? '<div class="muted">Nenhum entregador cadastrado ainda.</div>' : `<table>
+    <tr><th>Nome</th><th>Login (e-mail)</th><th>Telefone</th><th>Situação</th><th class="r">Entregas no período</th><th></th></tr>
+    ${l.map(m => `<tr class="${m.ativo === false ? 'inativo' : ''}" data-membro="${esc(m.email)}"><td><b>${esc(m.nome)}</b>${m.origem === 'config' ? ' <span class="muted" title="definido no arquivo js/config.js">(config.js)</span>' : ''}</td>
+      <td>${esc(m.email)}</td><td>${m.telefone ? `<a href="tel:${esc(m.telefone)}">${esc(foneFmt(m.telefone))}</a>` : '—'}</td>
+      <td>${m.ativo === false ? '⛔ desativado' : '✅ ativo'}</td><td class="r">${entregasDe(m.email)}</td>
+      <td class="r" style="white-space:nowrap"><button class="btn sm sec" onclick="editarMembro('${esc(m.email)}')">✏️</button>
+        <button class="btn sm sec" title="Enviar e-mail para criar senha nova" onclick="trocarSenha('${esc(m.email)}')">🔑 Senha</button>
+        <button class="btn sm ${m.ativo === false ? '' : 'sec'}" onclick="ativarMembro('${esc(m.email)}', ${m.ativo === false})">${m.ativo === false ? 'Reativar' : 'Desativar'}</button></td></tr>`).join('')}
+  </table>`;
+}
+function editarMembro(email) {
+  membroEditando = email;
+  const m = email ? Equipe.de(email) : { ativo: true };
+  abrirModal(`<h2>${email ? '✏️ ' + esc(m.nome) : '🆕 Novo entregador'}</h2>
+    ${campo('mbNome', 'Nome completo', m.nome || '', 'placeholder="Ex.: João Silva" autocomplete="off"')}
+    ${campo('mbFone', 'Telefone / WhatsApp', foneFmt(m.telefone), 'type="tel" inputmode="tel" placeholder="(63) 99999-9999" oninput="mascaraFone(this)"')}
+    ${email ? `<label>Login (e-mail)</label><div class="muted" style="padding:8px 0">${esc(email)} — para trocar a senha use 🔑 Senha</div>`
+      : `${campo('mbEmail', 'E-mail de login', '', 'type="email" autocomplete="off" placeholder="joao@clubedapizzato.com.br"')}
+         ${campo('mbSenha', 'Senha inicial (mínimo 6 caracteres)', '', 'type="text" autocomplete="off" placeholder="Passe a senha para o entregador"')}
+         <div class="muted" style="margin-top:4px">O e-mail não precisa existir de verdade, mas um e-mail real permite usar 🔑 Senha (redefinição) depois.</div>`}
+    ${caixa('mbAtivo', 'Ativo (pode entrar na página do entregador)', m.ativo !== false)}
+    <button class="btn full" style="margin-top:14px" onclick="salvarMembroForm()">Salvar</button>
+    <button class="btn sec full" style="margin-top:8px" onclick="fecharModal()">Cancelar</button>`);
+}
+function mascaraFone(el) {
+  let d = el.value.replace(/\D/g, '').slice(0, 11);
+  if (d.length > 6) d = `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}`;
+  else if (d.length > 2) d = `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  el.value = d;
+}
+async function salvarMembroForm() {
+  const nome = val('mbNome'), telefone = val('mbFone').replace(/\D/g, ''), ativo = document.getElementById('mbAtivo').checked;
+  if (nome.length < 3) return toast('Informe o nome do entregador.');
+  if (telefone && telefone.length < 10) return toast('Telefone com DDD (ex.: (63) 99999-9999).');
+  const campos = { nome, telefone, ativo, papel: 'entregador', atualizadoEm: Date.now() };
+  try {
+    if (membroEditando) { await DB.salvarMembro(membroEditando, campos); fecharModal(); toast('✅ Entregador salvo.'); return; }
+    const email = val('mbEmail').toLowerCase(), senha = document.getElementById('mbSenha').value;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Informe um e-mail válido para o login.');
+    const ja = Equipe.todos().find(x => x.email === email);
+    if (ja && ja.papel !== 'entregador') return toast(`Esse e-mail já é da equipe (${ja.papel}).`);
+    if (ja && ja.origem === 'cadastro') return toast('Esse entregador já está cadastrado.');
+    if (senha.length < 6) return toast('Senha inicial com pelo menos 6 caracteres.');
+    const r = await DB.criarLogin(email, senha);
+    await DB.salvarMembro(email, Object.assign(campos, { criadoEm: Date.now() }));
+    fecharModal();
+    toast(r === 'ja_existe' ? '✅ Cadastrado. Esse e-mail já tinha login: vale a senha antiga (use 🔑 Senha para redefinir).' : `✅ ${nome.split(' ')[0]} cadastrado. Login: ${email}`);
+  } catch (e) { avisarErro(e); }
+}
+async function ativarMembro(email, ativo) {
+  const m = Equipe.de(email);
+  if (!ativo && !confirm(`Desativar ${m.nome}? Ele não consegue mais entrar na página do entregador.`)) return;
+  try { await DB.salvarMembro(email, { nome: m.nome, papel: 'entregador', telefone: m.telefone || '', ativo, atualizadoEm: Date.now() }); toast(ativo ? '✅ Reativado.' : '⛔ Desativado.'); }
+  catch (e) { avisarErro(e); }
+}
+async function trocarSenha(email) {
+  if (!confirm(`Enviar para ${email} um e-mail do Firebase para criar uma senha nova?`)) return;
+  try { await DB.enviarTrocaSenha(email); toast('📧 E-mail de troca de senha enviado.'); }
+  catch (e) { avisarErro(e); }
 }
 
 /* ---------------- ADICIONAIS DA PIZZA ---------------- */

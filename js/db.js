@@ -6,7 +6,7 @@
 window.DB = (function () {
   const FB_VER = '10.12.2';
   const FB = m => `https://www.gstatic.com/firebasejs/${FB_VER}/firebase-${m}.js`;
-  let fs, auth, db, authMod;
+  let fs, auth, db, authMod, appMod;
   let pronto = null;
 
   const modo = () => (CONFIG.firebase ? 'firebase' : 'demo');
@@ -15,7 +15,7 @@ window.DB = (function () {
     if (pronto) return pronto;
     pronto = (async () => {
       if (modo() !== 'firebase') return;
-      const appMod = await import(FB('app'));
+      appMod = await import(FB('app'));
       fs = await import(FB('firestore'));
       authMod = await import(FB('auth'));
       const app = appMod.initializeApp(CONFIG.firebase);
@@ -26,7 +26,7 @@ window.DB = (function () {
   }
 
   /* ---------------- modo demonstração ---------------- */
-  const LS = 'cdp_pedidos', LS_PROD = 'cdp_produtos', LS_MOV = 'cdp_movimentos', LS_CFG = 'cdp_config', LS_RAS = 'cdp_rastreio', LS_FILA = 'cdp_fila', LS_INS = 'cdp_insumos', LS_FIC = 'cdp_fichas', LS_DISP = 'cdp_disponibilidade';
+  const LS = 'cdp_pedidos', LS_PROD = 'cdp_produtos', LS_MOV = 'cdp_movimentos', LS_CFG = 'cdp_config', LS_RAS = 'cdp_rastreio', LS_FILA = 'cdp_fila', LS_INS = 'cdp_insumos', LS_FIC = 'cdp_fichas', LS_DISP = 'cdp_disponibilidade', LS_EQ = 'cdp_equipe';
   const lerLS = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) || padrao; } catch { return padrao; } };
   const gravarLS = (k, v) => { localStorage.setItem(k, JSON.stringify(v)); window.dispatchEvent(new CustomEvent('cdp-local', { detail: k })); };
   const lerTodos = () => lerLS(LS, {});
@@ -49,6 +49,11 @@ window.DB = (function () {
     if (code === 'permission-denied') return 'Sem permissão: entre de novo ou publique as regras do Firebase (Firestore → Regras).';
     if (code === 'unauthenticated' || code === 'user-token-expired') return 'Sessão expirada: entre de novo.';
     if (code === 'unavailable' || code === 'deadline-exceeded' || code === 'network-request-failed') return 'Sem internet, tente de novo.';
+    if (code === 'email-already-in-use') return 'Esse e-mail já tem login.';
+    if (code === 'weak-password') return 'Senha fraca: use pelo menos 6 caracteres.';
+    if (code === 'invalid-email') return 'E-mail inválido.';
+    if (code === 'operation-not-allowed') return 'Ative o login por e-mail/senha no Firebase (Authentication → Método de login).';
+    if (code === 'too-many-requests') return 'Muitas tentativas: espere alguns minutos e tente de novo.';
     if (code === 'invalid-argument') return `Dado inválido${campo ? ' no campo ' + campo[1] : ''}. Confira e tente de novo.`;
     // página nova com script antigo em cache (ex.: "DB.salvarInsumo is not a function")
     if (e instanceof TypeError && /is not a function|undefined/.test(e.message)) return 'Página desatualizada: aperte Ctrl+F5 (no celular, feche e abra o navegador).';
@@ -677,15 +682,60 @@ window.DB = (function () {
     await authMod.signInWithEmailAndPassword(auth, email, senha);
   }
   async function sair() { await init(); if (modo() === 'firebase') await authMod.signOut(auth); }
+  // o cadastro da equipe é lido antes de avisar a página (o papel/nome já sai certo no login)
   async function observarUsuario(cb) {
     await init();
-    if (modo() === 'demo') { cb({ email: 'demo' }); return () => {}; }
-    return authMod.onAuthStateChanged(auth, cb);
+    if (modo() === 'demo') { await carregarEquipe(); cb({ email: 'demo' }); return () => {}; }
+    return authMod.onAuthStateChanged(auth, async u => { if (u) await carregarEquipe(); cb(u); });
+  }
+
+  /* ---------------- EQUIPE (entregadores): equipe/{email}, só logado ---------------- */
+  async function carregarEquipe() {
+    try {
+      if (modo() === 'demo') { Equipe.registrar(Object.values(lerLS(LS_EQ, {}))); return; }
+      const s = await fs.getDocs(fs.collection(db, 'equipe'));
+      Equipe.registrar(s.docs.map(d => Object.assign({}, d.data(), { email: d.id })));
+    } catch (e) { console.warn('[Equipe] usando só o config.js:', e && e.code); }   // regras ainda sem "equipe"
+  }
+  async function observarEquipe(cb, erro) {
+    await init();
+    if (modo() === 'demo') return ouvirLocal(() => { const l = Object.values(lerLS(LS_EQ, {})); Equipe.registrar(l); cb(l); }, LS_EQ);
+    return fs.onSnapshot(fs.collection(db, 'equipe'), s => { const l = s.docs.map(d => Object.assign({}, d.data(), { email: d.id })); Equipe.registrar(l); cb(l); },
+      e => { console.error(e); erro && erro(e); });
+  }
+  async function salvarMembro(email, campos) {
+    await init();
+    email = String(email).trim().toLowerCase();
+    if (modo() === 'demo') { const o = lerLS(LS_EQ, {}); o[email] = Object.assign(o[email] || {}, campos, { email }); gravarLS(LS_EQ, o); return; }
+    await comCaminho('equipe/' + email, fs.setDoc(fs.doc(db, 'equipe', email), campos, { merge: true }));
+  }
+  /* Cria o login (Firebase → Authentication) do novo membro numa instância separada do app,
+     para não trocar o usuário logado na Gestão. Retorna 'criado' ou 'ja_existe'. */
+  async function criarLogin(email, senha) {
+    await init();
+    if (modo() === 'demo') return 'criado';
+    const app2 = appMod.initializeApp(CONFIG.firebase, 'cadastro-' + Date.now());
+    try {
+      const auth2 = authMod.getAuth(app2);
+      await authMod.createUserWithEmailAndPassword(auth2, email, senha);
+      await authMod.signOut(auth2);
+      return 'criado';
+    } catch (e) {
+      if (e && e.code === 'auth/email-already-in-use') return 'ja_existe';
+      throw e;
+    } finally { appMod.deleteApp(app2).catch(() => {}); }
+  }
+  // E-mail do Firebase para o membro criar uma senha nova
+  async function enviarTrocaSenha(email) {
+    await init();
+    if (modo() === 'demo') return;
+    await authMod.sendPasswordResetEmail(auth, email);
   }
 
   return {
     init, modo, criarPedido, observarPedido, observarPedidosDoDia, observarPedidosFuturos, listarPedidos, ultimoPedidoPorTelefone, listarPedidosPorTelefone, buscarCodigo, observarFila, salvarFila, observarDisponibilidade, salvarDisponibilidade, atualizarPedido,
     observarInsumos, observarFichas, salvarInsumo, salvarFicha, mensagemErro, logErro,
+    observarEquipe, salvarMembro, criarLogin, enviarTrocaSenha,
     baixarEstoque, estornarEstoque, observarProdutos, salvarProduto, importarProdutos, observarConfig, salvarConfig,
     lancarMovimento, listarMovimentos, login, sair, observarUsuario,
     lancarMovInsumos, baixarInsumos, estornarInsumos,

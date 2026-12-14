@@ -164,3 +164,6 @@ Editável em **Gestão → 📦 Produtos & Estoque → 🕒 Horário de funciona
 > Depois de cada atualização, se o site não mudar: confira em GitHub → Actions se o "pages build and deployment" terminou (ícone verde) e aperte Ctrl+F5.
 
 As páginas carregam `js/*.js` e `css/app.css` com `?v=AAAAMMDD`. **Ao alterar qualquer JS/CSS, troque esse número em todas as páginas** (mesmo valor), para o navegador não misturar página nova com script antigo — isso causava "Erro ao salvar" logo após um deploy. Exceção: a loja do cliente (`index.html`) pode manter o número antigo quando a mudança não mexe no que ela usa (ex.: estoque de insumos, só nas páginas logadas). Se mexer em `db.js`/`catalogo.js` de forma que a loja use, troque também na loja (ex.: disponibilidade dos adicionais).
+
+## Cadastro de entregadores
+**Gestão → 🛵 Entregadores**: nome, telefone, e-mail de login e senha inicial. O login é criado na hora no Firebase Authentication (numa instância separada, sem deslogar a Gestão) e o cadastro fica em `equipe/{email}` (só logado lê; entregador não altera). Botões: ✏️ editar, 🔑 Senha (e-mail de redefinição do Firebase) e Desativar/Reativar (desativado não entra na página do entregador; para bloquear de vez, desative também em Firebase → Authentication). O cadastro vale mais que `CONFIG.equipe`, que continua como reserva.

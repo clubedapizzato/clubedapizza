@@ -194,14 +194,24 @@ window.Margem = {
   arredondar: (v, passo = 0.05) => Math.ceil(v / passo - 1e-9) * passo
 };
 
-/* ---------- equipe (CONFIG.equipe): e-mail → { nome, papel } ---------- */
+/* ---------- equipe: e-mail → { nome, papel, ativo, telefone } ----------
+   Cadastro na Gestão (coleção equipe/{email}, carregada no login) vale mais que CONFIG.equipe (reserva). */
 window.Equipe = {
-  de(email) {
-    const e = String(email || '').toLowerCase();
-    const k = Object.keys(CONFIG.equipe || {}).find(x => x.toLowerCase() === e);
-    return k ? Object.assign({ email: k }, CONFIG.equipe[k]) : { email, nome: email, papel: 'cozinha' };
+  banco: {},   // equipe/{email} do Firestore
+  registrar(lista) { this.banco = {}; (lista || []).forEach(m => { this.banco[String(m.email || m.id).toLowerCase()] = m; }); },
+  // todos os membros: banco + config.js (o banco sobrepõe o mesmo e-mail)
+  todos() {
+    const l = {};
+    Object.keys(CONFIG.equipe || {}).forEach(k => { l[k.toLowerCase()] = Object.assign({ email: k.toLowerCase(), origem: 'config' }, CONFIG.equipe[k]); });
+    Object.values(this.banco).forEach(m => { const e = String(m.email || m.id).toLowerCase(); l[e] = Object.assign({}, m, { email: e, origem: 'cadastro' }); });
+    return Object.values(l).sort((a, b) => String(a.nome).localeCompare(b.nome));
   },
-  entregadores: () => Object.keys(CONFIG.equipe || {}).map(k => Object.assign({ email: k }, CONFIG.equipe[k])).filter(x => x.papel === 'entregador')
+  de(email) {
+    const e = String(email || '').toLowerCase(), m = this.todos().find(x => x.email === e);
+    return m ? Object.assign({}, m) : { email, nome: email, papel: 'cozinha' };
+  },
+  // entregadores ativos
+  entregadores() { return this.todos().filter(x => x.papel === 'entregador' && x.ativo !== false); }
 };
 
 window.dinheiro = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
