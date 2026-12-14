@@ -10,7 +10,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="img/cdp-icone-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="img/cdp-icone-192.png">
 <link rel="apple-touch-icon" href="img/cdp-icone-180.png">
-<link rel="stylesheet" href="css/app.css?v=20261122">
+<link rel="stylesheet" href="css/app.css?v=20261215">
 <style>
 main{max-width:720px;padding-bottom:40px}
 .topo .in{max-width:720px}
@@ -113,17 +113,16 @@ main{max-width:720px;padding-bottom:40px}
 
 <div id="toast"></div>
 
-<script src="js/config.js?v=20261122"></script>
-<script src="js/cardapio.js?v=20261122"></script>
-<script src="js/db.js?v=20261122"></script>
-<script src="js/catalogo.js?v=20261122"></script>
-<script src="js/rota.js?v=20261122"></script>
-<script src="js/clientes.js?v=20261122"></script>
-<script src="js/fidelidade.js?v=20261122"></script>
+<script src="js/config.js?v=20261215"></script>
+<script src="js/cardapio.js?v=20261215"></script>
+<script src="js/db.js?v=20261215"></script>
+<script src="js/catalogo.js?v=20261215"></script>
+<script src="js/rota.js?v=20261215"></script>
+<script src="js/clientes.js?v=20261215"></script>
+<script src="js/fidelidade.js?v=20261215"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 let eu = null;                 // { nome, email } (gravado no pedido)
-let souDono = true;            // dono: WhatsApp abre direto; demais entregadores: fila da cozinha
 let pedidos = [], marcados = new Set(), pararLista = null;
 let mapa = null, camada = null;
 let naoPedido = null, naoMotivo = null;
@@ -146,8 +145,15 @@ DB.observarUsuario(u => {
   if (logado) {
     // modo demo: usa o 1º entregador cadastrado em CONFIG.equipe
     const pessoa = DB.modo() === 'demo' ? (Equipe.entregadores()[0] || { nome: 'Entregador', email: 'demo' }) : Equipe.de(u.email);
+    // desativado na Gestão → sem acesso
+    if (pessoa.ativo === false) {
+      document.getElementById('painel').classList.add('hide');
+      document.getElementById('login').classList.remove('hide');
+      document.getElementById('erroLogin').textContent = 'Seu acesso foi desativado. Fale com a loja.';
+      if (DB.modo() !== 'demo') DB.sair();
+      return;
+    }
     eu = { nome: pessoa.nome, email: pessoa.email };
-    souDono = !!pessoa.dono || pessoa.papel !== 'entregador';   // login da cozinha/gestão também é "dono"
     document.getElementById('quem').textContent = '• ' + eu.nome.split(' ')[0];
     assinar();
     ouvirCadastros();
@@ -335,10 +341,10 @@ function renderRota(pend, feitas) {
   }).join('');
   desenharMapa(pend, feitasRota);
 }
-/* ---------------- FILA DE MENSAGENS (entregador que não é o dono) ----------------
-   O WhatsApp ao cliente não abre no celular do entregador: a mensagem fica em pedido.msgPendentes
-   e a cozinha envia pelo WhatsApp da loja (💬 Mensagens a enviar). O dono continua abrindo direto. */
-const pelaFila = () => !souDono;
+/* ---------------- FILA DE MENSAGENS ----------------
+   O WhatsApp ao cliente nunca abre no celular de quem entrega (nem do dono): a mensagem fica em
+   pedido.msgPendentes e a cozinha envia pelo WhatsApp da loja (💬 Mensagens a enviar). */
+const pelaFila = () => true;
 const novaMsg = (tipo, texto) => ({ id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), tipo, texto, criadaEm: Date.now(), por: eu.nome });
 async function enfileirar(id, tipo, texto) {
   const p = achar(id);
