@@ -356,8 +356,10 @@ if (DB.modo() === 'demo') document.getElementById('avisoDemo').classList.remove(
 
 /* ---------------- LOGIN ---------------- */
 let iniciado = false;
+let emailLogado = '';
 DB.observarUsuario(u => {
   if (u && Equipe.de(u.email).papel === 'entregador') return location.replace('entregador.html');
+  emailLogado = u && u.email ? String(u.email).toLowerCase() : '';
   const logado = !!u;
   document.getElementById('login').classList.toggle('hide', logado);
   document.getElementById('painel').classList.toggle('hide', !logado);
@@ -1482,8 +1484,12 @@ async function salvarMembroForm() {
     const ja = Equipe.todos().find(x => x.email === email);
     if (ja && ja.papel !== 'entregador') return toast(`Esse e-mail já é da equipe (${ja.papel}).`);
     if (ja && ja.origem === 'cadastro') return toast('Esse entregador já está cadastrado.');
+    if (email === emailLogado) return toast('⛔ Esse é o login que você está usando agora (cozinha/gestão). Use outro e-mail para o entregador.');
     if (senha.length < 6) return toast('Senha inicial com pelo menos 6 caracteres.');
     const r = await DB.criarLogin(email, senha);
+    // e-mail que já tinha login (ex.: o da cozinha): virando entregador, ele perde o acesso à cozinha e à gestão
+    if (r === 'ja_existe' && !confirm(`⚠️ ${email} JÁ TEM LOGIN no sistema (pode ser o da cozinha, balcão ou gestão).\n\nSe cadastrar como entregador, esse login passa a abrir SÓ a página do entregador e perde o acesso à cozinha e à gestão.\n\nCadastrar mesmo assim?`))
+      return toast('Cadastro cancelado. Use um e-mail só para o entregador.');
     await DB.salvarMembro(email, Object.assign(campos, { criadoEm: Date.now() }));
     fecharModal();
     toast(r === 'ja_existe' ? '✅ Cadastrado. Esse e-mail já tinha login: vale a senha antiga (use 🔑 Senha para redefinir).' : `✅ ${nome.split(' ')[0]} cadastrado. Login: ${email}`);
