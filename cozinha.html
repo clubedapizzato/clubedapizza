@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="img/cdp-icone-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="img/cdp-icone-192.png">
 <link rel="apple-touch-icon" href="img/cdp-icone-180.png">
-<link rel="stylesheet" href="css/app.css?v=20261222">
+<link rel="stylesheet" href="css/app.css?v=20261223">
 <style>
 main{max-width:1400px;padding-bottom:30px}
 .topo .in{max-width:none;flex-wrap:wrap}
@@ -153,6 +153,7 @@ a.lnk{color:#1d4ed8;font-weight:700;text-decoration:none}
   <div id="painel" class="hide">
     <div id="emergencia" class="hide" style="background:#7f1d1d;color:#fff;border-radius:14px;padding:12px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"></div>
     <div id="futuros" class="aviso hide"></div>
+    <div id="impBalcao" class="aviso hide"></div>
     <a id="avisoInsumos" class="hide" href="relatorios.html#insumos" target="_blank" style="display:inline-block;font-size:13px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:999px;padding:4px 10px;margin:0 0 10px;text-decoration:none"></a>
     <div id="naoEntregues" class="naoEntregues hide"></div>
     <div id="resumoTempo" class="resumoTempo hide"></div>
@@ -168,16 +169,16 @@ a.lnk{color:#1d4ed8;font-weight:700;text-decoration:none}
 <div class="modal" id="modalMsgs" onclick="if(event.target===this)fecharMsgs()"><div class="box" id="msgsBox"></div></div>
 <div id="toast"></div>
 
-<script src="js/config.js?v=20261222"></script>
-<script src="js/cardapio.js?v=20261222"></script>
-<script src="js/db.js?v=20261222"></script>
-<script src="js/catalogo.js?v=20261222"></script>
-<script src="js/ficha.js?v=20261222"></script>
-<script src="js/impressora.js?v=20261222"></script>
-<script src="js/financeiro.js?v=20261222"></script>
-<script src="js/temporizador.js?v=20261222"></script>
-<script src="js/clientes.js?v=20261222"></script>
-<script src="js/fidelidade.js?v=20261222"></script>
+<script src="js/config.js?v=20261223"></script>
+<script src="js/cardapio.js?v=20261223"></script>
+<script src="js/db.js?v=20261223"></script>
+<script src="js/catalogo.js?v=20261223"></script>
+<script src="js/ficha.js?v=20261223"></script>
+<script src="js/impressora.js?v=20261223"></script>
+<script src="js/financeiro.js?v=20261223"></script>
+<script src="js/temporizador.js?v=20261223"></script>
+<script src="js/clientes.js?v=20261223"></script>
+<script src="js/fidelidade.js?v=20261223"></script>
 <script>
 let pedidos = [];
 let conhecidos = null;          // ids já vistos (para alertar pedidos novos)
@@ -699,22 +700,69 @@ async function reabrirLoja() {
 
 /* ---------------- IMPRESSÃO ---------------- */
 function verificarImpressao() {
-  if (!elAuto.checked) return;
-  pedidos.filter(p => p.status === 'novo' && !p.impresso && !naFila.has(p.id) && !Horario.emEspera(p)).forEach(p => { naFila.add(p.id); fila.push(p.id); });
+  if (elAuto.checked) pedidos.filter(p => p.status === 'novo' && !p.impresso && !naFila.has(p.id) && !Horario.emEspera(p)).forEach(p => { naFila.add(p.id); fila.push(p.id); });
+  // impressões pedidas pelo balcão: só na JP58H conectada neste aparelho (independe do Auto-imprimir)
+  if (Impressora.conectada()) pedidosImpBalcao().forEach(p => {
+    const k = 'rq:' + p.id + ':' + p.imprimirNaCozinha.id;
+    if (!naFila.has(k) && !impFeitas.has(k)) { naFila.add(k); fila.push(k); }
+  });
+  renderImpBalcao();
   processarFila();
 }
 async function processarFila() {
   if (imprimindo) return;
   imprimindo = true;
   while (fila.length) {
-    const id = fila.shift(), p = achar(id);
+    const id = fila.shift();
+    if (id.startsWith('rq:')) { await imprimirDoBalcao(id); continue; }
+    const p = achar(id);
     if (p && !p.impresso && !Horario.emEspera(p)) {
       try { await Impressora.imprimir(p); await DB.atualizarPedido(id, { impresso: true }); }
       catch (e) { console.error(e); toast('Falha ao imprimir #' + p.numero); naFila.delete(id); }
     }
   }
   imprimindo = false;
+  renderImpBalcao();
 }
+
+/* ---------------- 🖨️ IMPRESSÕES PEDIDAS PELO BALCÃO ----------------
+   O balcão grava pedido.imprimirNaCozinha = { id, tipo: 'copia'|'comprovante', em, por }.
+   Esta aba reserva o pedido numa transação (DB.reservarImpressaoCozinha), imprime na JP58H e limpa o pedido de impressão,
+   gravando impressaNaCozinha = { id, tipo, em, por } — com duas abas da cozinha abertas, só uma imprime. */
+var ABA_COZ = 'coz-' + Math.random().toString(36).slice(2, 10), impFeitas = new Set();
+function pedidosImpBalcao() { return pedidos.filter(p => p.imprimirNaCozinha && p.imprimirNaCozinha.id); }
+async function imprimirDoBalcao(k) {
+  const [, id, rid] = k.split(':'), p = achar(id), r = p && p.imprimirNaCozinha;
+  if (!r || r.id !== rid || !Impressora.conectada()) { naFila.delete(k); return; }
+  let reservado = false;
+  try {
+    reservado = await DB.reservarImpressaoCozinha(id, rid, ABA_COZ);
+    if (!reservado) { naFila.delete(k); return; }   // outra aba da cozinha já está imprimindo
+    await Impressora.imprimir(p, { soBluetooth: true });
+    impFeitas.add(k);
+    toast(`🖨️ ${r.tipo === 'comprovante' ? 'Comprovante' : 'Cópia'} do #${p.numero} impresso (pedido do balcão)`);
+    await DB.atualizarPedido(id, { imprimirNaCozinha: null, reservaImpressao: null,
+      impressaNaCozinha: { id: rid, tipo: r.tipo || 'copia', em: Date.now(), por: usuarioCoz || 'Cozinha' } });
+  } catch (e) {
+    console.error(e); naFila.delete(k);
+    if (impFeitas.has(k)) return avisarErro(e);   // imprimiu, mas não conseguiu marcar
+    toast('Falha ao imprimir #' + p.numero + ' (pedido do balcão) — continua na fila.');
+    if (reservado) DB.atualizarPedido(id, { reservaImpressao: null }).catch(() => {});
+  }
+}
+// Aviso: impressões do balcão esperando e a JP58H não está conectada neste aparelho
+function renderImpBalcao() {
+  const el = document.getElementById('impBalcao'), l = pedidosImpBalcao();
+  const mostrar = l.length && !Impressora.conectada();
+  el.classList.toggle('hide', !mostrar);
+  if (mostrar) el.innerHTML = `🖨️ <b>${l.length} impress${l.length > 1 ? 'ões pedidas' : 'ão pedida'} pelo balcão</b> esperando a impressora: #${l.map(p => p.numero).join(', #')}.
+    <button class="btn sm" style="margin-left:6px" onclick="conectarBT()">🛜 Conectar JP58H</button>`;
+}
+Impressora.aoMudar(on => {
+  const b = document.getElementById('btnBT');
+  if (!on) { b.textContent = '🛜 Conectar JP58H'; b.classList.add('sec'); b.classList.remove('dark'); }
+  verificarImpressao();
+});
 async function imprimirManual(id) {
   const p = achar(id); if (!p) return;
   await Impressora.imprimir(p);

@@ -5,6 +5,7 @@
    ========================================================= */
 window.Impressora = (function () {
   let caracteristica = null;
+  let aoMudar = () => {};   // a cozinha avisa a tela quando conecta/desconecta
 
   const semAcento = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
   const col = () => (CONFIG.impressora && CONFIG.impressora.colunas) || 32;
@@ -107,7 +108,8 @@ window.Impressora = (function () {
       if (caracteristica) break;
     }
     if (!caracteristica) throw new Error('Serviço de escrita não encontrado na impressora.');
-    dev.addEventListener('gattserverdisconnected', () => { caracteristica = null; });
+    dev.addEventListener('gattserverdisconnected', () => { caracteristica = null; aoMudar(false); });
+    aoMudar(true);
     return dev.name || 'Impressora';
   }
 
@@ -130,15 +132,17 @@ window.Impressora = (function () {
     });
   }
 
-  async function imprimir(pedido) {
+  // opc.soBluetooth: só na JP58H (impressão pedida pelo balcão) — sem impressora conectada, dá erro em vez de abrir o window.print
+  async function imprimir(pedido, opc = {}) {
     const texto = ticket(pedido);
     if (caracteristica) {
       try { await bluetooth(texto); return 'bluetooth'; }
-      catch (e) { console.error(e); caracteristica = null; }
+      catch (e) { console.error(e); caracteristica = null; aoMudar(false); if (opc.soBluetooth) throw e; }
     }
+    if (opc.soBluetooth) throw new Error('Impressora não conectada.');
     await navegador(texto);
     return 'navegador';
   }
 
-  return { ticket, conectar, imprimir, conectada: () => !!caracteristica };
+  return { ticket, conectar, imprimir, conectada: () => !!caracteristica, aoMudar: fn => { aoMudar = fn || (() => {}); } };
 })();
