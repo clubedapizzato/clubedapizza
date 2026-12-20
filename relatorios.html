@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="img/cdp-icone-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="img/cdp-icone-192.png">
 <link rel="apple-touch-icon" href="img/cdp-icone-180.png">
-<link rel="stylesheet" href="css/app.css?v=20261221">
+<link rel="stylesheet" href="css/app.css?v=20261222">
 <style>
 main{max-width:1100px;padding-bottom:30px}
 .topo .in{max-width:1100px}
@@ -346,11 +346,11 @@ details summary{cursor:pointer;font-weight:700;font-size:13px;margin-top:10px;co
 <div class="tip" id="tip"></div>
 <div id="toast"></div>
 
-<script src="js/config.js?v=20261221"></script>
-<script src="js/cardapio.js?v=20261221"></script>
-<script src="js/db.js?v=20261221"></script>
-<script src="js/catalogo.js?v=20261221"></script>
-<script src="js/ficha.js?v=20261221"></script>
+<script src="js/config.js?v=20261222"></script>
+<script src="js/cardapio.js?v=20261222"></script>
+<script src="js/db.js?v=20261222"></script>
+<script src="js/catalogo.js?v=20261222"></script>
+<script src="js/ficha.js?v=20261222"></script>
 <script>
 let periodo = 'hoje';
 let pedidos = [];
@@ -1447,13 +1447,19 @@ function sincronizarCustoEsfirras() {
 let pararEquipe = null, membroEditando = null, tipoEquipe = 'entregador';
 const TIPOS_EQ = {
   entregador: { lista: 'listaEquipe', um: 'entregador', novo: '🆕 Novo entregador', nenhum: 'Nenhum entregador cadastrado ainda.', filtro: ac => ac.entregador },
-  usuario: { lista: 'listaUsuarios', um: 'usuário', novo: '🆕 Novo usuário', nenhum: 'Nenhum usuário cadastrado ainda.', filtro: ac => ac.cozinha || ac.balcao }
+  usuario: { lista: 'listaUsuarios', um: 'usuário', novo: '🆕 Novo usuário', nenhum: 'Nenhum usuário cadastrado ainda.', filtro: ac => ac.admin || ac.cozinha || ac.balcao }
 };
-const NOMES_AC = { entregador: '🛵 Entregador', cozinha: '👨‍🍳 Cozinha', balcao: '🏪 Balcão' };
+const NOMES_AC = { admin: '👑 Admin', entregador: '🛵 Entregador', cozinha: '👨‍🍳 Cozinha', balcao: '🏪 Balcão' };
 const foneFmt = t => { const d = String(t || '').replace(/\D/g, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t || ''; };
-const acessosTxt = m => Object.keys(NOMES_AC).filter(k => m.acessos && m.acessos[k]).map(k => NOMES_AC[k]).join(' · ') || '—';
-// papel gravado: 'entregador' se tiver Entregador marcado (compatível com versões antigas), senão 'usuario'
-const papelDe = ac => ac.entregador ? 'entregador' : 'usuario';
+const acessosTxt = m => m.acessos && m.acessos.admin ? `👑 Admin (todas as páginas)${m.acessos.entregador ? ' · 🛵 Entregador' : ''}`
+  : Object.keys(NOMES_AC).filter(k => m.acessos && m.acessos[k]).map(k => NOMES_AC[k]).join(' · ') || '—';
+// papel gravado: 'admin' (👑 todas as páginas), 'entregador' se tiver Entregador marcado (compatível com versões antigas), senão 'usuario'
+const papelDe = ac => ac.admin ? 'admin' : ac.entregador ? 'entregador' : 'usuario';
+// 👑 marcado: Cozinha e Balcão ficam implícitos (marcados e travados); Entregador continua opcional (entra na lista de entregadores)
+function trocouAdmin() {
+  const adm = document.getElementById('mbAdm').checked;
+  ['mbCoz', 'mbBal'].forEach(id => { const c = document.getElementById(id); c.disabled = adm; if (adm) c.checked = true; });
+}
 async function abrirAbaEquipe(tipo) {
   tipoEquipe = tipo || 'entregador';
   renderEquipe();
@@ -1465,7 +1471,7 @@ async function abrirAbaEquipe(tipo) {
 const entregasDe = email => pedidos.filter(p => p.status === 'entregue' && p.entregador && String(p.entregador.email || '').toLowerCase() === email).length;
 function renderEquipe() {
   const t = TIPOS_EQ[tipoEquipe], ent = tipoEquipe === 'entregador';
-  const l = Equipe.todos().filter(m => Equipe.restrito(m) && t.filtro(m.acessos));
+  const l = Equipe.todos().filter(m => Equipe.cadastrado(m) && t.filtro(m.acessos));
   document.getElementById(t.lista).innerHTML = !l.length ? `<div class="muted">${t.nenhum}</div>` : `<table>
     <tr><th>Nome</th><th>Login (e-mail)</th><th>Telefone</th><th>Acesso</th><th>Situação</th>${ent ? '<th class="r">Entregas no período</th>' : ''}<th></th></tr>
     ${l.map(m => `<tr class="${m.ativo === false ? 'inativo' : ''}" data-membro="${esc(m.email)}"><td><b>${esc(m.nome)}</b>${m.origem === 'config' ? ' <span class="muted" title="definido no arquivo js/config.js">(config.js)</span>' : ''}</td>
@@ -1489,11 +1495,13 @@ function editarMembro(email) {
          ${campo('mbSenha', 'Senha inicial (mínimo 6 caracteres)', '', `type="text" autocomplete="off" placeholder="Passe a senha para o ${t.um}"`)}
          <div class="muted" style="margin-top:4px">O e-mail não precisa existir de verdade, mas um e-mail real permite usar 🔑 Senha (redefinição) depois.</div>`}
     <label>Acesso (marque um ou mais)</label>
-    ${caixa('mbEnt', NOMES_AC.entregador, !!ac.entregador)}${caixa('mbCoz', NOMES_AC.cozinha, !!ac.cozinha)}${caixa('mbBal', NOMES_AC.balcao, !!ac.balcao)}
-    <div class="muted" style="margin-top:4px">Entra só nas páginas marcadas. Não acessa Gestão, Caixa nem Clientes.</div>
+    ${caixa('mbAdm', '👑 Administrador — acessa todas as páginas (Gestão, Caixa, Clientes…) e gerencia a equipe', !!ac.admin)}
+    ${caixa('mbEnt', NOMES_AC.entregador, !!ac.entregador)}${caixa('mbCoz', NOMES_AC.cozinha, !!ac.cozinha || !!ac.admin)}${caixa('mbBal', NOMES_AC.balcao, !!ac.balcao || !!ac.admin)}
+    <div class="muted" style="margin-top:4px">Sem 👑, entra só nas páginas marcadas e não acessa Gestão, Caixa nem Clientes.</div>
     ${caixa('mbAtivo', 'Ativo (pode entrar nas páginas marcadas)', m.ativo !== false)}
     <button class="btn full" style="margin-top:14px" onclick="salvarMembroForm()">Salvar</button>
     <button class="btn sec full" style="margin-top:8px" onclick="fecharModal()">Cancelar</button>`);
+  document.getElementById('mbAdm').addEventListener('change', trocouAdmin); trocouAdmin();
 }
 function mascaraFone(el) {
   let d = el.value.replace(/\D/g, '').slice(0, 11);
@@ -1504,17 +1512,22 @@ function mascaraFone(el) {
 async function salvarMembroForm() {
   const t = TIPOS_EQ[tipoEquipe];
   const nome = val('mbNome'), telefone = val('mbFone').replace(/\D/g, ''), ativo = document.getElementById('mbAtivo').checked;
-  const acessos = { entregador: document.getElementById('mbEnt').checked, cozinha: document.getElementById('mbCoz').checked, balcao: document.getElementById('mbBal').checked };
+  const acessos = { admin: document.getElementById('mbAdm').checked, entregador: document.getElementById('mbEnt').checked, cozinha: document.getElementById('mbCoz').checked, balcao: document.getElementById('mbBal').checked };
   if (nome.length < 3) return toast(`Informe o nome do ${t.um}.`);
   if (telefone && telefone.length < 10) return toast('Telefone com DDD (ex.: (63) 99999-9999).');
-  if (!acessos.entregador && !acessos.cozinha && !acessos.balcao) return toast('Marque pelo menos um acesso: Entregador, Cozinha ou Balcão.');
+  if (!acessos.admin && !acessos.entregador && !acessos.cozinha && !acessos.balcao) return toast('Marque pelo menos um acesso: Administrador, Entregador, Cozinha ou Balcão.');
   const campos = { nome, telefone, ativo, papel: papelDe(acessos), acessos, atualizadoEm: Date.now() };
   try {
-    if (membroEditando) { await DB.salvarMembro(membroEditando, campos); fecharModal(); toast('✅ Cadastro salvo.'); return; }
+    if (membroEditando) {
+      // proteção: o próprio login não se tranca fora (não tira o 👑 nem se desativa)
+      if (membroEditando === emailLogado && Equipe.de(emailLogado).acessos.admin && (!acessos.admin || !ativo))
+        return toast('⛔ Você não pode tirar o 👑 Administrador nem desativar o login que está usando agora.');
+      await DB.salvarMembro(membroEditando, campos); fecharModal(); toast('✅ Cadastro salvo.'); return;
+    }
     const email = val('mbEmail').toLowerCase(), senha = document.getElementById('mbSenha').value;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Informe um e-mail válido para o login.');
     // já está na equipe → em vez de bloquear, junta os acessos marcados no MESMO cadastro (mesmo login e senha)
-    const ja = Equipe.todos().find(x => x.email === email && Equipe.restrito(x));
+    const ja = Equipe.todos().find(x => x.email === email && Equipe.cadastrado(x));
     if (ja) {
       const novos = Object.keys(NOMES_AC).filter(k => acessos[k] && !ja.acessos[k]);
       if (!novos.length) return toast(`${ja.nome} já tem esse acesso (${acessosTxt(ja)}).`);
@@ -1536,6 +1549,7 @@ async function salvarMembroForm() {
 }
 async function ativarMembro(email, ativo) {
   const m = Equipe.de(email);
+  if (!ativo && email === emailLogado) return toast('⛔ Você não pode desativar o login que está usando agora.');
   if (!ativo && !confirm(`Desativar ${m.nome}? Ele não consegue mais entrar em nenhuma página (${acessosTxt(m)}).`)) return;
   const ac = Object.assign({}, m.acessos);
   try { await DB.salvarMembro(email, { nome: m.nome, papel: papelDe(ac), acessos: ac, telefone: m.telefone || '', ativo, atualizadoEm: Date.now() }); toast(ativo ? '✅ Reativado.' : '⛔ Desativado.'); }

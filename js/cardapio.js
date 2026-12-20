@@ -196,7 +196,8 @@ window.Margem = {
 
 /* ---------- equipe: e-mail → { nome, papel, ativo, telefone, acessos } ----------
    Cadastro na Gestão (coleção equipe/{email}, carregada no login) vale mais que CONFIG.equipe (reserva).
-   acessos: { entregador, cozinha, balcao } — qualquer combinação no MESMO login.
+   acessos: { admin, entregador, cozinha, balcao } — qualquer combinação no MESMO login.
+   👑 admin: acessa TODAS as páginas (Gestão, Caixa, Clientes, Cozinha, Balcão, Entregador) e gerencia a equipe.
    Migração automática: cadastro antigo com papel 'entregador' (sem acessos) = { entregador: true };
    papel 'usuario' já vem com { cozinha, balcao }. */
 window.Equipe = {
@@ -206,11 +207,14 @@ window.Equipe = {
   normalizar(m) {
     const ac = Object.assign({}, m.acessos || {});
     if (m.papel === 'entregador' && ac.entregador === undefined) ac.entregador = true;
-    ['entregador', 'cozinha', 'balcao'].forEach(k => { ac[k] = ac[k] === true; });
+    if (m.papel === 'admin' && ac.admin === undefined) ac.admin = true;
+    ['admin', 'entregador', 'cozinha', 'balcao'].forEach(k => { ac[k] = ac[k] === true; });
     return Object.assign({}, m, { acessos: ac });
   },
   // membro com acesso limitado às páginas marcadas (entregador / usuário). Os demais logins têm acesso total.
   restrito(m) { return !!m && (m.papel === 'entregador' || m.papel === 'usuario'); },
+  // membro da equipe (restrito ou 👑 admin)
+  cadastrado(m) { return this.restrito(m) || (!!m && m.papel === 'admin'); },
   // todos os membros: banco + config.js (o banco sobrepõe o mesmo e-mail)
   todos() {
     const l = {};
@@ -223,7 +227,7 @@ window.Equipe = {
     return m ? Object.assign({}, m) : { email, nome: email, papel: 'cozinha', acessos: {} };
   },
   // entregadores ativos (quem tem 🛵 Entregador marcado)
-  entregadores() { return this.todos().filter(x => this.restrito(x) && x.acessos.entregador && x.ativo !== false); },
+  entregadores() { return this.todos().filter(x => this.cadastrado(x) && x.acessos.entregador && x.ativo !== false); },
   /* Acesso por página dos membros cadastrados (entregador / usuário), conforme os acessos marcados.
      pagina: 'cozinha' | 'balcao' | 'entregador' | 'gestao' | 'caixa' | 'clientes'.
      Logins de hoje (fora do cadastro, ou papel cozinha/admin) continuam com acesso total.
@@ -233,14 +237,16 @@ window.Equipe = {
     const velho = document.getElementById('semAcessoEquipe'); if (velho) velho.remove();
     if (!u) return true;
     const m = this.de(u.email);
-    if (!this.restrito(m)) return true;
+    if (!this.cadastrado(m)) return true;
+    const admin = m.papel === 'admin';
+    if (admin && m.ativo !== false) return true;   // 👑 admin: todas as páginas (desativado é bloqueado abaixo)
     const ac = m.acessos, nomes = { entregador: '🛵 Entregador', cozinha: '👨‍🍳 Cozinha', balcao: '🏪 Balcão' };
     const permitidas = Object.keys(nomes).filter(k => ac[k]);
-    if (permitidas.length === 1 && permitidas[0] === 'entregador') {
+    if (!admin && permitidas.length === 1 && permitidas[0] === 'entregador') {
       if (pagina === 'entregador' || pagina === 'caixa') return true;   // o caixa já mostra o próprio "Sem acesso" ao entregador
       location.replace('entregador.html'); return false;
     }
-    if (m.ativo !== false && ac[pagina]) return true;
+    if (!admin && m.ativo !== false && ac[pagina]) return true;
     const links = m.ativo === false ? '' : permitidas.map(k => `<a class="btn dark" style="text-decoration:none" href="${k}.html">${nomes[k]}</a>`).join('');
     const d = document.createElement('div');
     d.id = 'semAcessoEquipe';

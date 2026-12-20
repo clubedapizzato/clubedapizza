@@ -64,13 +64,15 @@ service cloud.firestore {
       allow write: if request.auth != null;
     }
 
-    // Equipe: e-mail de login → nome, papel ('entregador' | 'usuario'), ativo, telefone, acessos {cozinha, balcao}.
-    // Só logado lê; entregador e usuário de cozinha/balcão não alteram a equipe (só a gestão).
+    // Equipe: e-mail de login → nome, papel ('admin' | 'entregador' | 'usuario'), ativo, telefone,
+    // acessos {admin, entregador, cozinha, balcao}. Só logado lê. Só a gestão (dono / 👑 admin ativo) altera:
+    // entregador e usuário de cozinha/balcão não alteram (nem se promovem a admin); membro desativado também não.
     match /equipe/{email} {
       allow read: if request.auth != null;
       allow write: if request.auth != null
                    && !(exists(/databases/$(database)/documents/equipe/$(request.auth.token.email))
-                        && get(/databases/$(database)/documents/equipe/$(request.auth.token.email)).data.papel in ['entregador', 'usuario']);
+                        && (get(/databases/$(database)/documents/equipe/$(request.auth.token.email)).data.papel in ['entregador', 'usuario']
+                            || get(/databases/$(database)/documents/equipe/$(request.auth.token.email)).data.get('ativo', true) == false));
     }
 
     // Configuração da loja (cortesia de sachês, maquininha, tempos da previsão) e
