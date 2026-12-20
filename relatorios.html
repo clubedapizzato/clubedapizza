@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="img/cdp-icone-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="img/cdp-icone-192.png">
 <link rel="apple-touch-icon" href="img/cdp-icone-180.png">
-<link rel="stylesheet" href="css/app.css?v=20261220">
+<link rel="stylesheet" href="css/app.css?v=20261221">
 <style>
 main{max-width:1100px;padding-bottom:30px}
 .topo .in{max-width:1100px}
@@ -346,11 +346,11 @@ details summary{cursor:pointer;font-weight:700;font-size:13px;margin-top:10px;co
 <div class="tip" id="tip"></div>
 <div id="toast"></div>
 
-<script src="js/config.js?v=20261220"></script>
-<script src="js/cardapio.js?v=20261220"></script>
-<script src="js/db.js?v=20261220"></script>
-<script src="js/catalogo.js?v=20261220"></script>
-<script src="js/ficha.js?v=20261220"></script>
+<script src="js/config.js?v=20261221"></script>
+<script src="js/cardapio.js?v=20261221"></script>
+<script src="js/db.js?v=20261221"></script>
+<script src="js/catalogo.js?v=20261221"></script>
+<script src="js/ficha.js?v=20261221"></script>
 <script>
 let periodo = 'hoje';
 let pedidos = [];
@@ -370,7 +370,6 @@ if (DB.modo() === 'demo') document.getElementById('avisoDemo').classList.remove(
 let iniciado = false;
 let emailLogado = '';
 DB.observarUsuario(u => {
-  if (u && Equipe.de(u.email).papel === 'entregador') return location.replace('entregador.html');
   if (!Equipe.portao(u, 'gestao')) return;
   emailLogado = u && u.email ? String(u.email).toLowerCase() : '';
   const logado = !!u;
@@ -1443,14 +1442,18 @@ function sincronizarCustoEsfirras() {
 }
 
 /* ---------------- EQUIPE (equipe/{email}): entregadores e usuários de cozinha/balcão ---------------- */
-// tipo 'entregador' → aba 🛵 Entregadores | tipo 'usuario' → aba 👥 Usuários (acessos: cozinha e/ou balcão)
+// Um só cadastro por e-mail, com qualquer combinação de acessos: 🛵 Entregador, 👨‍🍳 Cozinha, 🏪 Balcão.
+// Aba 🛵 Entregadores lista quem tem Entregador; aba 👥 Usuários lista quem tem Cozinha ou Balcão (a mesma pessoa pode estar nas duas).
 let pararEquipe = null, membroEditando = null, tipoEquipe = 'entregador';
 const TIPOS_EQ = {
-  entregador: { lista: 'listaEquipe', um: 'entregador', novo: '🆕 Novo entregador', nenhum: 'Nenhum entregador cadastrado ainda.', pagina: 'a página do entregador' },
-  usuario: { lista: 'listaUsuarios', um: 'usuário', novo: '🆕 Novo usuário', nenhum: 'Nenhum usuário cadastrado ainda.', pagina: 'a cozinha / o balcão' }
+  entregador: { lista: 'listaEquipe', um: 'entregador', novo: '🆕 Novo entregador', nenhum: 'Nenhum entregador cadastrado ainda.', filtro: ac => ac.entregador },
+  usuario: { lista: 'listaUsuarios', um: 'usuário', novo: '🆕 Novo usuário', nenhum: 'Nenhum usuário cadastrado ainda.', filtro: ac => ac.cozinha || ac.balcao }
 };
+const NOMES_AC = { entregador: '🛵 Entregador', cozinha: '👨‍🍳 Cozinha', balcao: '🏪 Balcão' };
 const foneFmt = t => { const d = String(t || '').replace(/\D/g, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t || ''; };
-const acessosTxt = m => [m.acessos && m.acessos.cozinha ? '👨‍🍳 Cozinha' : '', m.acessos && m.acessos.balcao ? '🏪 Balcão' : ''].filter(Boolean).join(' · ') || '—';
+const acessosTxt = m => Object.keys(NOMES_AC).filter(k => m.acessos && m.acessos[k]).map(k => NOMES_AC[k]).join(' · ') || '—';
+// papel gravado: 'entregador' se tiver Entregador marcado (compatível com versões antigas), senão 'usuario'
+const papelDe = ac => ac.entregador ? 'entregador' : 'usuario';
 async function abrirAbaEquipe(tipo) {
   tipoEquipe = tipo || 'entregador';
   renderEquipe();
@@ -1462,12 +1465,12 @@ async function abrirAbaEquipe(tipo) {
 const entregasDe = email => pedidos.filter(p => p.status === 'entregue' && p.entregador && String(p.entregador.email || '').toLowerCase() === email).length;
 function renderEquipe() {
   const t = TIPOS_EQ[tipoEquipe], ent = tipoEquipe === 'entregador';
-  const l = Equipe.todos().filter(m => m.papel === tipoEquipe);
+  const l = Equipe.todos().filter(m => Equipe.restrito(m) && t.filtro(m.acessos));
   document.getElementById(t.lista).innerHTML = !l.length ? `<div class="muted">${t.nenhum}</div>` : `<table>
-    <tr><th>Nome</th><th>Login (e-mail)</th><th>Telefone</th>${ent ? '' : '<th>Acesso</th>'}<th>Situação</th>${ent ? '<th class="r">Entregas no período</th>' : ''}<th></th></tr>
+    <tr><th>Nome</th><th>Login (e-mail)</th><th>Telefone</th><th>Acesso</th><th>Situação</th>${ent ? '<th class="r">Entregas no período</th>' : ''}<th></th></tr>
     ${l.map(m => `<tr class="${m.ativo === false ? 'inativo' : ''}" data-membro="${esc(m.email)}"><td><b>${esc(m.nome)}</b>${m.origem === 'config' ? ' <span class="muted" title="definido no arquivo js/config.js">(config.js)</span>' : ''}</td>
       <td>${esc(m.email)}</td><td>${m.telefone ? `<a href="tel:${esc(m.telefone)}">${esc(foneFmt(m.telefone))}</a>` : '—'}</td>
-      ${ent ? '' : `<td>${acessosTxt(m)}</td>`}
+      <td>${acessosTxt(m)}</td>
       <td>${m.ativo === false ? '⛔ desativado' : '✅ ativo'}</td>${ent ? `<td class="r">${entregasDe(m.email)}</td>` : ''}
       <td class="r" style="white-space:nowrap"><button class="btn sm sec" onclick="editarMembro('${esc(m.email)}')">✏️</button>
         <button class="btn sm sec" title="Enviar e-mail para criar senha nova" onclick="trocarSenha('${esc(m.email)}')">🔑 Senha</button>
@@ -1476,8 +1479,8 @@ function renderEquipe() {
 }
 function editarMembro(email) {
   membroEditando = email;
-  const t = TIPOS_EQ[tipoEquipe], ent = tipoEquipe === 'entregador';
-  const m = email ? Equipe.de(email) : { ativo: true, acessos: { cozinha: true, balcao: false } }, ac = m.acessos || {};
+  const t = TIPOS_EQ[tipoEquipe];
+  const m = email ? Equipe.de(email) : { ativo: true, acessos: tipoEquipe === 'entregador' ? { entregador: true } : { cozinha: true } }, ac = m.acessos || {};
   abrirModal(`<h2>${email ? '✏️ ' + esc(m.nome) : t.novo}</h2>
     ${campo('mbNome', 'Nome completo', m.nome || '', 'placeholder="Ex.: João Silva" autocomplete="off"')}
     ${campo('mbFone', 'Telefone / WhatsApp', foneFmt(m.telefone), 'type="tel" inputmode="tel" placeholder="(63) 99999-9999" oninput="mascaraFone(this)"')}
@@ -1485,10 +1488,10 @@ function editarMembro(email) {
       : `${campo('mbEmail', 'E-mail de login', '', 'type="email" autocomplete="off" placeholder="joao@clubedapizzato.com.br"')}
          ${campo('mbSenha', 'Senha inicial (mínimo 6 caracteres)', '', `type="text" autocomplete="off" placeholder="Passe a senha para o ${t.um}"`)}
          <div class="muted" style="margin-top:4px">O e-mail não precisa existir de verdade, mas um e-mail real permite usar 🔑 Senha (redefinição) depois.</div>`}
-    ${ent ? '' : `<label>Acesso (marque um ou os dois)</label>
-      ${caixa('mbCoz', '👨‍🍳 Cozinha', !!ac.cozinha)}${caixa('mbBal', '🏪 Balcão', !!ac.balcao)}
-      <div class="muted" style="margin-top:4px">Usuário daqui não acessa Gestão, Caixa, Clientes nem a página do entregador.</div>`}
-    ${caixa('mbAtivo', `Ativo (pode entrar n${ent ? 'a página do entregador' : 'as páginas marcadas'})`, m.ativo !== false)}
+    <label>Acesso (marque um ou mais)</label>
+    ${caixa('mbEnt', NOMES_AC.entregador, !!ac.entregador)}${caixa('mbCoz', NOMES_AC.cozinha, !!ac.cozinha)}${caixa('mbBal', NOMES_AC.balcao, !!ac.balcao)}
+    <div class="muted" style="margin-top:4px">Entra só nas páginas marcadas. Não acessa Gestão, Caixa nem Clientes.</div>
+    ${caixa('mbAtivo', 'Ativo (pode entrar nas páginas marcadas)', m.ativo !== false)}
     <button class="btn full" style="margin-top:14px" onclick="salvarMembroForm()">Salvar</button>
     <button class="btn sec full" style="margin-top:8px" onclick="fecharModal()">Cancelar</button>`);
 }
@@ -1499,27 +1502,32 @@ function mascaraFone(el) {
   el.value = d;
 }
 async function salvarMembroForm() {
-  const t = TIPOS_EQ[tipoEquipe], ent = tipoEquipe === 'entregador';
+  const t = TIPOS_EQ[tipoEquipe];
   const nome = val('mbNome'), telefone = val('mbFone').replace(/\D/g, ''), ativo = document.getElementById('mbAtivo').checked;
+  const acessos = { entregador: document.getElementById('mbEnt').checked, cozinha: document.getElementById('mbCoz').checked, balcao: document.getElementById('mbBal').checked };
   if (nome.length < 3) return toast(`Informe o nome do ${t.um}.`);
   if (telefone && telefone.length < 10) return toast('Telefone com DDD (ex.: (63) 99999-9999).');
-  const campos = { nome, telefone, ativo, papel: tipoEquipe, atualizadoEm: Date.now() };
-  if (!ent) {
-    campos.acessos = { cozinha: document.getElementById('mbCoz').checked, balcao: document.getElementById('mbBal').checked };
-    if (!campos.acessos.cozinha && !campos.acessos.balcao) return toast('Marque Cozinha, Balcão ou os dois.');
-  }
+  if (!acessos.entregador && !acessos.cozinha && !acessos.balcao) return toast('Marque pelo menos um acesso: Entregador, Cozinha ou Balcão.');
+  const campos = { nome, telefone, ativo, papel: papelDe(acessos), acessos, atualizadoEm: Date.now() };
   try {
-    if (membroEditando) { await DB.salvarMembro(membroEditando, campos); fecharModal(); toast(`✅ ${ent ? 'Entregador' : 'Usuário'} salvo.`); return; }
+    if (membroEditando) { await DB.salvarMembro(membroEditando, campos); fecharModal(); toast('✅ Cadastro salvo.'); return; }
     const email = val('mbEmail').toLowerCase(), senha = document.getElementById('mbSenha').value;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Informe um e-mail válido para o login.');
-    const ja = Equipe.todos().find(x => x.email === email);
-    if (ja && ja.origem === 'config') return toast(`Esse e-mail já é da equipe no config.js (${ja.papel}).`);
-    if (ja) return toast(`Esse e-mail já está cadastrado (${ja.papel === 'entregador' ? 'aba 🛵 Entregadores' : 'aba 👥 Usuários'}).`);
+    // já está na equipe → em vez de bloquear, junta os acessos marcados no MESMO cadastro (mesmo login e senha)
+    const ja = Equipe.todos().find(x => x.email === email && Equipe.restrito(x));
+    if (ja) {
+      const novos = Object.keys(NOMES_AC).filter(k => acessos[k] && !ja.acessos[k]);
+      if (!novos.length) return toast(`${ja.nome} já tem esse acesso (${acessosTxt(ja)}).`);
+      if (!confirm(`${email} já está na equipe: ${ja.nome} (${acessosTxt(ja)}).\n\nAdicionar ${novos.map(k => NOMES_AC[k]).join(' e ')} ao cadastro dele?\nO login e a senha continuam os mesmos.`)) return;
+      const ac = Object.assign({}, ja.acessos); novos.forEach(k => { ac[k] = true; });
+      await DB.salvarMembro(email, { nome: ja.nome, telefone: ja.telefone || '', ativo: ja.ativo !== false, papel: papelDe(ac), acessos: ac, atualizadoEm: Date.now() });
+      fecharModal(); toast(`✅ Acesso adicionado: ${ja.nome.split(' ')[0]} agora tem ${acessosTxt({ acessos: ac })}.`); return;
+    }
     if (email === emailLogado) return toast(`⛔ Esse é o login que você está usando agora (cozinha/gestão). Use outro e-mail para o ${t.um}.`);
     if (senha.length < 6) return toast('Senha inicial com pelo menos 6 caracteres.');
     const r = await DB.criarLogin(email, senha);
     // e-mail que já tinha login (ex.: o da cozinha): cadastrado aqui, ele perde o acesso ao que não estiver marcado (e à gestão)
-    if (r === 'ja_existe' && !confirm(`⚠️ ${email} JÁ TEM LOGIN no sistema (pode ser o da cozinha, balcão ou gestão).\n\nSe cadastrar como ${t.um}, esse login passa a abrir SÓ ${ent ? 'a página do entregador' : 'as páginas marcadas'} e perde o acesso à gestão e ao caixa.\n\nCadastrar mesmo assim?`))
+    if (r === 'ja_existe' && !confirm(`⚠️ ${email} JÁ TEM LOGIN no sistema (pode ser o da cozinha, balcão ou gestão).\n\nSe cadastrar aqui, esse login passa a abrir SÓ as páginas marcadas e perde o acesso à gestão e ao caixa.\n\nCadastrar mesmo assim?`))
       return toast(`Cadastro cancelado. Use um e-mail só para o ${t.um}.`);
     await DB.salvarMembro(email, Object.assign(campos, { criadoEm: Date.now() }));
     fecharModal();
@@ -1527,11 +1535,10 @@ async function salvarMembroForm() {
   } catch (e) { avisarErro(e); }
 }
 async function ativarMembro(email, ativo) {
-  const m = Equipe.de(email), ent = m.papel === 'entregador';
-  if (!ativo && !confirm(`Desativar ${m.nome}? ${ent ? 'Ele não consegue mais entrar na página do entregador.' : 'Ele não consegue mais entrar na cozinha nem no balcão.'}`)) return;
-  const campos = { nome: m.nome, papel: m.papel, telefone: m.telefone || '', ativo, atualizadoEm: Date.now() };
-  if (m.acessos) campos.acessos = m.acessos;
-  try { await DB.salvarMembro(email, campos); toast(ativo ? '✅ Reativado.' : '⛔ Desativado.'); }
+  const m = Equipe.de(email);
+  if (!ativo && !confirm(`Desativar ${m.nome}? Ele não consegue mais entrar em nenhuma página (${acessosTxt(m)}).`)) return;
+  const ac = Object.assign({}, m.acessos);
+  try { await DB.salvarMembro(email, { nome: m.nome, papel: papelDe(ac), acessos: ac, telefone: m.telefone || '', ativo, atualizadoEm: Date.now() }); toast(ativo ? '✅ Reativado.' : '⛔ Desativado.'); }
   catch (e) { avisarErro(e); }
 }
 async function trocarSenha(email) {

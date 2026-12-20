@@ -194,38 +194,54 @@ window.Margem = {
   arredondar: (v, passo = 0.05) => Math.ceil(v / passo - 1e-9) * passo
 };
 
-/* ---------- equipe: e-mail → { nome, papel, ativo, telefone } ----------
-   Cadastro na Gestão (coleção equipe/{email}, carregada no login) vale mais que CONFIG.equipe (reserva). */
+/* ---------- equipe: e-mail → { nome, papel, ativo, telefone, acessos } ----------
+   Cadastro na Gestão (coleção equipe/{email}, carregada no login) vale mais que CONFIG.equipe (reserva).
+   acessos: { entregador, cozinha, balcao } — qualquer combinação no MESMO login.
+   Migração automática: cadastro antigo com papel 'entregador' (sem acessos) = { entregador: true };
+   papel 'usuario' já vem com { cozinha, balcao }. */
 window.Equipe = {
   banco: {},   // equipe/{email} do Firestore
   registrar(lista) { this.banco = {}; (lista || []).forEach(m => { this.banco[String(m.email || m.id).toLowerCase()] = m; }); },
+  // acessos já normalizados (cadastros antigos ganham os acessos que tinham)
+  normalizar(m) {
+    const ac = Object.assign({}, m.acessos || {});
+    if (m.papel === 'entregador' && ac.entregador === undefined) ac.entregador = true;
+    ['entregador', 'cozinha', 'balcao'].forEach(k => { ac[k] = ac[k] === true; });
+    return Object.assign({}, m, { acessos: ac });
+  },
+  // membro com acesso limitado às páginas marcadas (entregador / usuário). Os demais logins têm acesso total.
+  restrito(m) { return !!m && (m.papel === 'entregador' || m.papel === 'usuario'); },
   // todos os membros: banco + config.js (o banco sobrepõe o mesmo e-mail)
   todos() {
     const l = {};
-    Object.keys(CONFIG.equipe || {}).forEach(k => { l[k.toLowerCase()] = Object.assign({ email: k.toLowerCase(), origem: 'config' }, CONFIG.equipe[k]); });
-    Object.values(this.banco).forEach(m => { const e = String(m.email || m.id).toLowerCase(); l[e] = Object.assign({}, m, { email: e, origem: 'cadastro' }); });
+    Object.keys(CONFIG.equipe || {}).forEach(k => { l[k.toLowerCase()] = this.normalizar(Object.assign({ email: k.toLowerCase(), origem: 'config' }, CONFIG.equipe[k])); });
+    Object.values(this.banco).forEach(m => { const e = String(m.email || m.id).toLowerCase(); l[e] = this.normalizar(Object.assign({}, m, { email: e, origem: 'cadastro' })); });
     return Object.values(l).sort((a, b) => String(a.nome).localeCompare(b.nome));
   },
   de(email) {
     const e = String(email || '').toLowerCase(), m = this.todos().find(x => x.email === e);
-    return m ? Object.assign({}, m) : { email, nome: email, papel: 'cozinha' };
+    return m ? Object.assign({}, m) : { email, nome: email, papel: 'cozinha', acessos: {} };
   },
-  // entregadores ativos
-  entregadores() { return this.todos().filter(x => x.papel === 'entregador' && x.ativo !== false); },
-  /* Acesso por página para os USUÁRIOS cadastrados na Gestão (papel 'usuario', acessos: { cozinha, balcao }).
-     pagina: 'cozinha' | 'balcao' | 'gestao' | 'caixa' | 'clientes' | 'entregador'.
-     Logins de hoje (fora do cadastro, ou papel cozinha/admin) continuam com acesso total; o entregador
-     segue com o tratamento de cada página. Sem acesso → tela "🔒 Sem acesso" com os atalhos permitidos e Sair. */
+  // entregadores ativos (quem tem 🛵 Entregador marcado)
+  entregadores() { return this.todos().filter(x => this.restrito(x) && x.acessos.entregador && x.ativo !== false); },
+  /* Acesso por página dos membros cadastrados (entregador / usuário), conforme os acessos marcados.
+     pagina: 'cozinha' | 'balcao' | 'entregador' | 'gestao' | 'caixa' | 'clientes'.
+     Logins de hoje (fora do cadastro, ou papel cozinha/admin) continuam com acesso total.
+     Só entregador → vai para entregador.html (como antes; lá o desativado vê o aviso e sai).
+     Sem acesso → tela "🔒 Sem acesso" com os atalhos permitidos e Sair. */
   portao(u, pagina) {
     const velho = document.getElementById('semAcessoEquipe'); if (velho) velho.remove();
     if (!u) return true;
     const m = this.de(u.email);
-    if (m.papel !== 'usuario') return true;
-    const ac = m.acessos || {};
-    if (m.ativo !== false && ac[pagina] === true) return true;
-    const nomes = { cozinha: '👨‍🍳 Cozinha', balcao: '🏪 Balcão' };
-    const links = m.ativo === false ? '' : Object.keys(nomes).filter(k => ac[k] === true)
-      .map(k => `<a class="btn dark" style="text-decoration:none" href="${k}.html">${nomes[k]}</a>`).join('');
+    if (!this.restrito(m)) return true;
+    const ac = m.acessos, nomes = { entregador: '🛵 Entregador', cozinha: '👨‍🍳 Cozinha', balcao: '🏪 Balcão' };
+    const permitidas = Object.keys(nomes).filter(k => ac[k]);
+    if (permitidas.length === 1 && permitidas[0] === 'entregador') {
+      if (pagina === 'entregador' || pagina === 'caixa') return true;   // o caixa já mostra o próprio "Sem acesso" ao entregador
+      location.replace('entregador.html'); return false;
+    }
+    if (m.ativo !== false && ac[pagina]) return true;
+    const links = m.ativo === false ? '' : permitidas.map(k => `<a class="btn dark" style="text-decoration:none" href="${k}.html">${nomes[k]}</a>`).join('');
     const d = document.createElement('div');
     d.id = 'semAcessoEquipe';
     d.style.cssText = 'position:fixed;inset:0;z-index:45;background:var(--bg);display:flex;align-items:flex-start;justify-content:center;padding:110px 16px 30px;overflow:auto';   // abaixo do cabeçalho (logo continua visível)

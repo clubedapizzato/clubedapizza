@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="img/cdp-icone-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="img/cdp-icone-192.png">
 <link rel="apple-touch-icon" href="img/cdp-icone-180.png">
-<link rel="stylesheet" href="css/app.css?v=20261220">
+<link rel="stylesheet" href="css/app.css?v=20261221">
 <style>
 main{max-width:1400px;padding-bottom:30px}
 .topo .in{max-width:none;flex-wrap:wrap}
@@ -168,16 +168,16 @@ a.lnk{color:#1d4ed8;font-weight:700;text-decoration:none}
 <div class="modal" id="modalMsgs" onclick="if(event.target===this)fecharMsgs()"><div class="box" id="msgsBox"></div></div>
 <div id="toast"></div>
 
-<script src="js/config.js?v=20261220"></script>
-<script src="js/cardapio.js?v=20261220"></script>
-<script src="js/db.js?v=20261220"></script>
-<script src="js/catalogo.js?v=20261220"></script>
-<script src="js/ficha.js?v=20261220"></script>
-<script src="js/impressora.js?v=20261220"></script>
-<script src="js/financeiro.js?v=20261220"></script>
-<script src="js/temporizador.js?v=20261220"></script>
-<script src="js/clientes.js?v=20261220"></script>
-<script src="js/fidelidade.js?v=20261220"></script>
+<script src="js/config.js?v=20261221"></script>
+<script src="js/cardapio.js?v=20261221"></script>
+<script src="js/db.js?v=20261221"></script>
+<script src="js/catalogo.js?v=20261221"></script>
+<script src="js/ficha.js?v=20261221"></script>
+<script src="js/impressora.js?v=20261221"></script>
+<script src="js/financeiro.js?v=20261221"></script>
+<script src="js/temporizador.js?v=20261221"></script>
+<script src="js/clientes.js?v=20261221"></script>
+<script src="js/fidelidade.js?v=20261221"></script>
 <script>
 let pedidos = [];
 let conhecidos = null;          // ids já vistos (para alertar pedidos novos)
@@ -242,7 +242,6 @@ document.getElementById('relogio').textContent = new Date().toLocaleTimeString('
 
 /* ---------------- LOGIN ---------------- */
 DB.observarUsuario(u => {
-  if (u && Equipe.de(u.email).papel === 'entregador') return location.replace('entregador.html');
   if (!Equipe.portao(u, 'cozinha')) return;
   const logado = !!u;
   document.getElementById('login').classList.toggle('hide', logado);
