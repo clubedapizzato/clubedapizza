@@ -211,7 +211,31 @@ window.Equipe = {
     return m ? Object.assign({}, m) : { email, nome: email, papel: 'cozinha' };
   },
   // entregadores ativos
-  entregadores() { return this.todos().filter(x => x.papel === 'entregador' && x.ativo !== false); }
+  entregadores() { return this.todos().filter(x => x.papel === 'entregador' && x.ativo !== false); },
+  /* Acesso por página para os USUÁRIOS cadastrados na Gestão (papel 'usuario', acessos: { cozinha, balcao }).
+     pagina: 'cozinha' | 'balcao' | 'gestao' | 'caixa' | 'clientes' | 'entregador'.
+     Logins de hoje (fora do cadastro, ou papel cozinha/admin) continuam com acesso total; o entregador
+     segue com o tratamento de cada página. Sem acesso → tela "🔒 Sem acesso" com os atalhos permitidos e Sair. */
+  portao(u, pagina) {
+    const velho = document.getElementById('semAcessoEquipe'); if (velho) velho.remove();
+    if (!u) return true;
+    const m = this.de(u.email);
+    if (m.papel !== 'usuario') return true;
+    const ac = m.acessos || {};
+    if (m.ativo !== false && ac[pagina] === true) return true;
+    const nomes = { cozinha: '👨‍🍳 Cozinha', balcao: '🏪 Balcão' };
+    const links = m.ativo === false ? '' : Object.keys(nomes).filter(k => ac[k] === true)
+      .map(k => `<a class="btn dark" style="text-decoration:none" href="${k}.html">${nomes[k]}</a>`).join('');
+    const d = document.createElement('div');
+    d.id = 'semAcessoEquipe';
+    d.style.cssText = 'position:fixed;inset:0;z-index:45;background:var(--bg);display:flex;align-items:flex-start;justify-content:center;padding:110px 16px 30px;overflow:auto';   // abaixo do cabeçalho (logo continua visível)
+    d.innerHTML = `<div class="card" style="max-width:380px;width:100%"><h2>🔒 Sem acesso</h2>
+      <div class="muted">${m.ativo === false ? 'Seu acesso foi desativado. Fale com a loja.'
+        : `Este login (${esc(m.nome)}) não tem acesso a esta página.${links ? ' Você pode usar:' : ''}`}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">${links}<button class="btn sec" onclick="DB.sair()">Sair</button></div></div>`;
+    document.body.appendChild(d);
+    return false;
+  }
 };
 
 window.dinheiro = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });

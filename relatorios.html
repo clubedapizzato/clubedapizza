@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="img/cdp-icone-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="img/cdp-icone-192.png">
 <link rel="apple-touch-icon" href="img/cdp-icone-180.png">
-<link rel="stylesheet" href="css/app.css?v=20261215">
+<link rel="stylesheet" href="css/app.css?v=20261220">
 <style>
 main{max-width:1100px;padding-bottom:30px}
 .topo .in{max-width:1100px}
@@ -323,6 +323,18 @@ details summary{cursor:pointer;font-weight:700;font-size:13px;margin-top:10px;co
         <div id="listaEquipe" class="rolar" style="margin-top:12px"></div>
       </div>
     </section>
+
+    <!-- ================= USUÁRIOS (cozinha / balcão) ================= -->
+    <section id="aba-usuarios" class="hide">
+      <div class="card">
+        <h2>👥 Usuários (cozinha / balcão)</h2>
+        <div class="muted">Login para a equipe da loja: marque <b>Cozinha</b>, <b>Balcão</b> ou os dois. Esses usuários não acessam Gestão, Caixa nem Clientes. O login é criado na hora, sem abrir o console. Os logins que já existem hoje continuam como estão.</div>
+        <div class="acoesTopo" style="margin:12px 0 0">
+          <button class="btn" onclick="editarMembro(null)">🆕 Novo usuário</button>
+        </div>
+        <div id="listaUsuarios" class="rolar" style="margin-top:12px"></div>
+      </div>
+    </section>
   </div>
 </main>
 <footer class="rodape">2024-2026 Clube da Pizza Delivery. Todos os direitos reservados.</footer>
@@ -334,11 +346,11 @@ details summary{cursor:pointer;font-weight:700;font-size:13px;margin-top:10px;co
 <div class="tip" id="tip"></div>
 <div id="toast"></div>
 
-<script src="js/config.js?v=20261215"></script>
-<script src="js/cardapio.js?v=20261215"></script>
-<script src="js/db.js?v=20261215"></script>
-<script src="js/catalogo.js?v=20261215"></script>
-<script src="js/ficha.js?v=20261215"></script>
+<script src="js/config.js?v=20261220"></script>
+<script src="js/cardapio.js?v=20261220"></script>
+<script src="js/db.js?v=20261220"></script>
+<script src="js/catalogo.js?v=20261220"></script>
+<script src="js/ficha.js?v=20261220"></script>
 <script>
 let periodo = 'hoje';
 let pedidos = [];
@@ -356,8 +368,11 @@ if (DB.modo() === 'demo') document.getElementById('avisoDemo').classList.remove(
 
 /* ---------------- LOGIN ---------------- */
 let iniciado = false;
+let emailLogado = '';
 DB.observarUsuario(u => {
   if (u && Equipe.de(u.email).papel === 'entregador') return location.replace('entregador.html');
+  if (!Equipe.portao(u, 'gestao')) return;
+  emailLogado = u && u.email ? String(u.email).toLowerCase() : '';
   const logado = !!u;
   document.getElementById('login').classList.toggle('hide', logado);
   document.getElementById('painel').classList.toggle('hide', !logado);
@@ -384,10 +399,10 @@ document.getElementById('senha').addEventListener('keydown', e => { if (e.key ==
 function mostrarAba(a) {
   aba = a;
   try { localStorage.setItem('cdp_gestao_aba', a); } catch { }
-  document.getElementById('abas').innerHTML = [['relatorios', '📊 Relatórios'], ['produtos', '📦 Produtos & Estoque'], ['fichas', '📋 Ficha técnica'], ['insumos', '🧂 Estoque de insumos'], ['equipe', '🛵 Entregadores']]
+  document.getElementById('abas').innerHTML = [['relatorios', '📊 Relatórios'], ['produtos', '📦 Produtos & Estoque'], ['fichas', '📋 Ficha técnica'], ['insumos', '🧂 Estoque de insumos'], ['equipe', '🛵 Entregadores'], ['usuarios', '👥 Usuários']]
     .map(([id, n]) => `<button class="tab ${id === a ? 'on' : ''}" onclick="mostrarAba('${id}')">${n}</button>`).join('');
-  ['relatorios', 'produtos', 'fichas', 'insumos', 'equipe'].forEach(x => document.getElementById('aba-' + x).classList.toggle('hide', x !== a));
-  if (a === 'equipe') abrirAbaEquipe();
+  ['relatorios', 'produtos', 'fichas', 'insumos', 'equipe', 'usuarios'].forEach(x => document.getElementById('aba-' + x).classList.toggle('hide', x !== a));
+  if (a === 'equipe' || a === 'usuarios') abrirAbaEquipe(a === 'equipe' ? 'entregador' : 'usuario');
   if (a === 'fichas') renderAbaFichas();
   if (a === 'insumos') { renderAbaInsumos(); carregarHistIns(); if (!document.getElementById('relIns').innerHTML) carregarRelIns(); }
   if (a === 'produtos') { renderProdutos(); if (!document.getElementById('movs').innerHTML) carregarMov(); }
@@ -1427,24 +1442,33 @@ function sincronizarCustoEsfirras() {
   }, 1200);
 }
 
-/* ---------------- ENTREGADORES (equipe/{email}) ---------------- */
-let pararEquipe = null, membroEditando = null;
+/* ---------------- EQUIPE (equipe/{email}): entregadores e usuários de cozinha/balcão ---------------- */
+// tipo 'entregador' → aba 🛵 Entregadores | tipo 'usuario' → aba 👥 Usuários (acessos: cozinha e/ou balcão)
+let pararEquipe = null, membroEditando = null, tipoEquipe = 'entregador';
+const TIPOS_EQ = {
+  entregador: { lista: 'listaEquipe', um: 'entregador', novo: '🆕 Novo entregador', nenhum: 'Nenhum entregador cadastrado ainda.', pagina: 'a página do entregador' },
+  usuario: { lista: 'listaUsuarios', um: 'usuário', novo: '🆕 Novo usuário', nenhum: 'Nenhum usuário cadastrado ainda.', pagina: 'a cozinha / o balcão' }
+};
 const foneFmt = t => { const d = String(t || '').replace(/\D/g, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t || ''; };
-async function abrirAbaEquipe() {
+const acessosTxt = m => [m.acessos && m.acessos.cozinha ? '👨‍🍳 Cozinha' : '', m.acessos && m.acessos.balcao ? '🏪 Balcão' : ''].filter(Boolean).join(' · ') || '—';
+async function abrirAbaEquipe(tipo) {
+  tipoEquipe = tipo || 'entregador';
   renderEquipe();
   if (!pararEquipe) pararEquipe = await DB.observarEquipe(() => renderEquipe(), e => {
-    document.getElementById('listaEquipe').innerHTML = `<div class="alerta">🔴 ${esc(DB.mensagemErro(e))}</div>`;
+    document.getElementById(TIPOS_EQ[tipoEquipe].lista).innerHTML = `<div class="alerta">🔴 ${esc(DB.mensagemErro(e))}</div>`;
   });
 }
 // quantas entregas cada um fez nos pedidos carregados no relatório (período escolhido)
 const entregasDe = email => pedidos.filter(p => p.status === 'entregue' && p.entregador && String(p.entregador.email || '').toLowerCase() === email).length;
 function renderEquipe() {
-  const l = Equipe.todos().filter(m => m.papel === 'entregador');
-  document.getElementById('listaEquipe').innerHTML = !l.length ? '<div class="muted">Nenhum entregador cadastrado ainda.</div>' : `<table>
-    <tr><th>Nome</th><th>Login (e-mail)</th><th>Telefone</th><th>Situação</th><th class="r">Entregas no período</th><th></th></tr>
+  const t = TIPOS_EQ[tipoEquipe], ent = tipoEquipe === 'entregador';
+  const l = Equipe.todos().filter(m => m.papel === tipoEquipe);
+  document.getElementById(t.lista).innerHTML = !l.length ? `<div class="muted">${t.nenhum}</div>` : `<table>
+    <tr><th>Nome</th><th>Login (e-mail)</th><th>Telefone</th>${ent ? '' : '<th>Acesso</th>'}<th>Situação</th>${ent ? '<th class="r">Entregas no período</th>' : ''}<th></th></tr>
     ${l.map(m => `<tr class="${m.ativo === false ? 'inativo' : ''}" data-membro="${esc(m.email)}"><td><b>${esc(m.nome)}</b>${m.origem === 'config' ? ' <span class="muted" title="definido no arquivo js/config.js">(config.js)</span>' : ''}</td>
       <td>${esc(m.email)}</td><td>${m.telefone ? `<a href="tel:${esc(m.telefone)}">${esc(foneFmt(m.telefone))}</a>` : '—'}</td>
-      <td>${m.ativo === false ? '⛔ desativado' : '✅ ativo'}</td><td class="r">${entregasDe(m.email)}</td>
+      ${ent ? '' : `<td>${acessosTxt(m)}</td>`}
+      <td>${m.ativo === false ? '⛔ desativado' : '✅ ativo'}</td>${ent ? `<td class="r">${entregasDe(m.email)}</td>` : ''}
       <td class="r" style="white-space:nowrap"><button class="btn sm sec" onclick="editarMembro('${esc(m.email)}')">✏️</button>
         <button class="btn sm sec" title="Enviar e-mail para criar senha nova" onclick="trocarSenha('${esc(m.email)}')">🔑 Senha</button>
         <button class="btn sm ${m.ativo === false ? '' : 'sec'}" onclick="ativarMembro('${esc(m.email)}', ${m.ativo === false})">${m.ativo === false ? 'Reativar' : 'Desativar'}</button></td></tr>`).join('')}
@@ -1452,15 +1476,19 @@ function renderEquipe() {
 }
 function editarMembro(email) {
   membroEditando = email;
-  const m = email ? Equipe.de(email) : { ativo: true };
-  abrirModal(`<h2>${email ? '✏️ ' + esc(m.nome) : '🆕 Novo entregador'}</h2>
+  const t = TIPOS_EQ[tipoEquipe], ent = tipoEquipe === 'entregador';
+  const m = email ? Equipe.de(email) : { ativo: true, acessos: { cozinha: true, balcao: false } }, ac = m.acessos || {};
+  abrirModal(`<h2>${email ? '✏️ ' + esc(m.nome) : t.novo}</h2>
     ${campo('mbNome', 'Nome completo', m.nome || '', 'placeholder="Ex.: João Silva" autocomplete="off"')}
     ${campo('mbFone', 'Telefone / WhatsApp', foneFmt(m.telefone), 'type="tel" inputmode="tel" placeholder="(63) 99999-9999" oninput="mascaraFone(this)"')}
     ${email ? `<label>Login (e-mail)</label><div class="muted" style="padding:8px 0">${esc(email)} — para trocar a senha use 🔑 Senha</div>`
       : `${campo('mbEmail', 'E-mail de login', '', 'type="email" autocomplete="off" placeholder="joao@clubedapizzato.com.br"')}
-         ${campo('mbSenha', 'Senha inicial (mínimo 6 caracteres)', '', 'type="text" autocomplete="off" placeholder="Passe a senha para o entregador"')}
+         ${campo('mbSenha', 'Senha inicial (mínimo 6 caracteres)', '', `type="text" autocomplete="off" placeholder="Passe a senha para o ${t.um}"`)}
          <div class="muted" style="margin-top:4px">O e-mail não precisa existir de verdade, mas um e-mail real permite usar 🔑 Senha (redefinição) depois.</div>`}
-    ${caixa('mbAtivo', 'Ativo (pode entrar na página do entregador)', m.ativo !== false)}
+    ${ent ? '' : `<label>Acesso (marque um ou os dois)</label>
+      ${caixa('mbCoz', '👨‍🍳 Cozinha', !!ac.cozinha)}${caixa('mbBal', '🏪 Balcão', !!ac.balcao)}
+      <div class="muted" style="margin-top:4px">Usuário daqui não acessa Gestão, Caixa, Clientes nem a página do entregador.</div>`}
+    ${caixa('mbAtivo', `Ativo (pode entrar n${ent ? 'a página do entregador' : 'as páginas marcadas'})`, m.ativo !== false)}
     <button class="btn full" style="margin-top:14px" onclick="salvarMembroForm()">Salvar</button>
     <button class="btn sec full" style="margin-top:8px" onclick="fecharModal()">Cancelar</button>`);
 }
@@ -1471,28 +1499,39 @@ function mascaraFone(el) {
   el.value = d;
 }
 async function salvarMembroForm() {
+  const t = TIPOS_EQ[tipoEquipe], ent = tipoEquipe === 'entregador';
   const nome = val('mbNome'), telefone = val('mbFone').replace(/\D/g, ''), ativo = document.getElementById('mbAtivo').checked;
-  if (nome.length < 3) return toast('Informe o nome do entregador.');
+  if (nome.length < 3) return toast(`Informe o nome do ${t.um}.`);
   if (telefone && telefone.length < 10) return toast('Telefone com DDD (ex.: (63) 99999-9999).');
-  const campos = { nome, telefone, ativo, papel: 'entregador', atualizadoEm: Date.now() };
+  const campos = { nome, telefone, ativo, papel: tipoEquipe, atualizadoEm: Date.now() };
+  if (!ent) {
+    campos.acessos = { cozinha: document.getElementById('mbCoz').checked, balcao: document.getElementById('mbBal').checked };
+    if (!campos.acessos.cozinha && !campos.acessos.balcao) return toast('Marque Cozinha, Balcão ou os dois.');
+  }
   try {
-    if (membroEditando) { await DB.salvarMembro(membroEditando, campos); fecharModal(); toast('✅ Entregador salvo.'); return; }
+    if (membroEditando) { await DB.salvarMembro(membroEditando, campos); fecharModal(); toast(`✅ ${ent ? 'Entregador' : 'Usuário'} salvo.`); return; }
     const email = val('mbEmail').toLowerCase(), senha = document.getElementById('mbSenha').value;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Informe um e-mail válido para o login.');
     const ja = Equipe.todos().find(x => x.email === email);
-    if (ja && ja.papel !== 'entregador') return toast(`Esse e-mail já é da equipe (${ja.papel}).`);
-    if (ja && ja.origem === 'cadastro') return toast('Esse entregador já está cadastrado.');
+    if (ja && ja.origem === 'config') return toast(`Esse e-mail já é da equipe no config.js (${ja.papel}).`);
+    if (ja) return toast(`Esse e-mail já está cadastrado (${ja.papel === 'entregador' ? 'aba 🛵 Entregadores' : 'aba 👥 Usuários'}).`);
+    if (email === emailLogado) return toast(`⛔ Esse é o login que você está usando agora (cozinha/gestão). Use outro e-mail para o ${t.um}.`);
     if (senha.length < 6) return toast('Senha inicial com pelo menos 6 caracteres.');
     const r = await DB.criarLogin(email, senha);
+    // e-mail que já tinha login (ex.: o da cozinha): cadastrado aqui, ele perde o acesso ao que não estiver marcado (e à gestão)
+    if (r === 'ja_existe' && !confirm(`⚠️ ${email} JÁ TEM LOGIN no sistema (pode ser o da cozinha, balcão ou gestão).\n\nSe cadastrar como ${t.um}, esse login passa a abrir SÓ ${ent ? 'a página do entregador' : 'as páginas marcadas'} e perde o acesso à gestão e ao caixa.\n\nCadastrar mesmo assim?`))
+      return toast(`Cadastro cancelado. Use um e-mail só para o ${t.um}.`);
     await DB.salvarMembro(email, Object.assign(campos, { criadoEm: Date.now() }));
     fecharModal();
     toast(r === 'ja_existe' ? '✅ Cadastrado. Esse e-mail já tinha login: vale a senha antiga (use 🔑 Senha para redefinir).' : `✅ ${nome.split(' ')[0]} cadastrado. Login: ${email}`);
   } catch (e) { avisarErro(e); }
 }
 async function ativarMembro(email, ativo) {
-  const m = Equipe.de(email);
-  if (!ativo && !confirm(`Desativar ${m.nome}? Ele não consegue mais entrar na página do entregador.`)) return;
-  try { await DB.salvarMembro(email, { nome: m.nome, papel: 'entregador', telefone: m.telefone || '', ativo, atualizadoEm: Date.now() }); toast(ativo ? '✅ Reativado.' : '⛔ Desativado.'); }
+  const m = Equipe.de(email), ent = m.papel === 'entregador';
+  if (!ativo && !confirm(`Desativar ${m.nome}? ${ent ? 'Ele não consegue mais entrar na página do entregador.' : 'Ele não consegue mais entrar na cozinha nem no balcão.'}`)) return;
+  const campos = { nome: m.nome, papel: m.papel, telefone: m.telefone || '', ativo, atualizadoEm: Date.now() };
+  if (m.acessos) campos.acessos = m.acessos;
+  try { await DB.salvarMembro(email, campos); toast(ativo ? '✅ Reativado.' : '⛔ Desativado.'); }
   catch (e) { avisarErro(e); }
 }
 async function trocarSenha(email) {

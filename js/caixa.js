@@ -73,6 +73,7 @@ const saldoTotal = s => r2(contasAtivas().reduce((t, c) => t + (s[c.id] || 0), 0
 /* ---------------- LOGIN / ACESSO ---------------- */
 let iniciado = false;
 DB.observarUsuario(u => {
+  if (!Equipe.portao(u, 'caixa')) return;
   const entregador = !!u && DB.modo() !== 'demo' && Equipe.de(u.email).papel === 'entregador';
   const logado = !!u && !entregador;
   $('login').classList.toggle('hide', !!u);

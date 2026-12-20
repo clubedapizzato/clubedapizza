@@ -64,13 +64,13 @@ service cloud.firestore {
       allow write: if request.auth != null;
     }
 
-    // Equipe (entregadores): e-mail de login → nome, papel, ativo, telefone. Só logado lê;
-    // entregador não altera a equipe (só a cozinha/gestão).
+    // Equipe: e-mail de login → nome, papel ('entregador' | 'usuario'), ativo, telefone, acessos {cozinha, balcao}.
+    // Só logado lê; entregador e usuário de cozinha/balcão não alteram a equipe (só a gestão).
     match /equipe/{email} {
       allow read: if request.auth != null;
       allow write: if request.auth != null
                    && !(exists(/databases/$(database)/documents/equipe/$(request.auth.token.email))
-                        && get(/databases/$(database)/documents/equipe/$(request.auth.token.email)).data.papel == 'entregador');
+                        && get(/databases/$(database)/documents/equipe/$(request.auth.token.email)).data.papel in ['entregador', 'usuario']);
     }
 
     // Configuração da loja (cortesia de sachês, maquininha, tempos da previsão) e
