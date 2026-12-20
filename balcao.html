@@ -10,7 +10,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="img/cdp-icone-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="img/cdp-icone-192.png">
 <link rel="apple-touch-icon" href="img/cdp-icone-180.png">
-<link rel="stylesheet" href="css/app.css?v=20261222">
+<link rel="stylesheet" href="css/app.css?v=20261223">
 <style>
 main{max-width:1400px;padding-bottom:30px}
 .topo .in{max-width:1400px}
@@ -47,6 +47,11 @@ main{max-width:1400px;padding-bottom:30px}
 .pchip{border-radius:12px;padding:8px 12px;font-weight:800;background:#f5f5f4;border:1px solid var(--line);font-size:14px}
 .pchip.saiu{background:#dcfce7;border-color:#86efac;color:#14532d}
 .pchip.producao{background:#fef3c7;border-color:#fde68a}
+.pchip{display:inline-flex;align-items:center;gap:6px}
+.pimp{border:1px solid var(--line);background:#fff;border-radius:8px;padding:2px 6px;font-size:14px;cursor:pointer}
+#impCozStatus{margin-top:6px;font-weight:700;font-size:15px}
+#impCozStatus.ok{color:var(--ok)}
+#impCozStatus.atraso{color:#92400e}
 #sucesso .box{text-align:center}
 #sucesso .numero{font-size:96px;font-weight:900;line-height:1;margin:10px 0;color:var(--brand)}
 .modal .box{max-width:720px}
@@ -193,16 +198,16 @@ main{max-width:1400px;padding-bottom:30px}
 <pre id="ticketPrint" class="print-only"></pre>
 <div id="toast"></div>
 
-<script src="js/config.js?v=20261222"></script>
-<script src="js/cardapio.js?v=20261222"></script>
-<script src="js/db.js?v=20261222"></script>
-<script src="js/catalogo.js?v=20261222"></script>
-<script src="js/ficha.js?v=20261222"></script>
-<script src="js/endereco.js?v=20261222"></script>
-<script src="js/impressora.js?v=20261222"></script>
-<script src="js/clientes.js?v=20261222"></script>
-<script src="js/fincalc.js?v=20261222"></script>
-<script src="js/financeiro.js?v=20261222"></script>
+<script src="js/config.js?v=20261223"></script>
+<script src="js/cardapio.js?v=20261223"></script>
+<script src="js/db.js?v=20261223"></script>
+<script src="js/catalogo.js?v=20261223"></script>
+<script src="js/ficha.js?v=20261223"></script>
+<script src="js/endereco.js?v=20261223"></script>
+<script src="js/impressora.js?v=20261223"></script>
+<script src="js/clientes.js?v=20261223"></script>
+<script src="js/fincalc.js?v=20261223"></script>
+<script src="js/financeiro.js?v=20261223"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const C = CARDAPIO;
@@ -246,7 +251,9 @@ async function assinar() {
     const ativos = lista.filter(p => p.origem === 'balcao' && p.entrega.tipo === 'balcao' && ['novo', 'producao', 'saiu'].includes(p.status)).sort((a, b) => a.numero - b.numero);
     document.getElementById('andamento').classList.toggle('hide', !ativos.length);
     document.getElementById('prontos').innerHTML = ativos.map(p =>
-      `<span class="pchip ${p.status}">#${p.numero}${p.cliente.nome ? ' ' + esc(p.cliente.nome) : ''} • ${p.status === 'saiu' ? '✅ PRONTO' : esc(STATUS.rotulo(p.status, 'balcao'))}</span>`).join('');
+      `<span class="pchip ${p.status}">#${p.numero}${p.cliente.nome ? ' ' + esc(p.cliente.nome) : ''} • ${p.status === 'saiu' ? '✅ PRONTO' : esc(STATUS.rotulo(p.status, 'balcao'))}
+        <button class="pimp" title="Imprimir cópia na impressora da cozinha" onclick="imprimirNaCozinha('${p.id}','copia')">${p.imprimirNaCozinha ? '⏳' : '🖨️'}</button></span>`).join('');
+    renderImpCozinha();
   });
 }
 
@@ -482,7 +489,7 @@ async function finalizar() {
       else if (r.feito && r.faltas.length) toast(`⚠️ Insumo insuficiente: ${r.faltas.join(', ')} (estoque ficou negativo).`);
     })
       .catch(e => { DB.logErro(e); toast('Insumos não baixados: ' + DB.mensagemErro(e)); });
-    ultimo = Object.assign({}, pedido, { numero: n, codigo, criadoEm: Date.now(), status: semCozinha ? 'entregue' : 'novo' });
+    ultimo = Object.assign({}, pedido, { id, numero: n, codigo, criadoEm: Date.now(), status: semCozinha ? 'entregue' : 'novo' });
     mostrarSucesso();
   } catch (e) {
     avisarErro(e);
@@ -514,6 +521,7 @@ function mensagemConfirmacao(p) {
 
 function mostrarSucesso() {
   const p = ultimo, pg = p.pagamento, del = p.entrega.tipo === 'entrega';
+  const tipoImp = p.status === 'entregue' || pg.forma === 'fiado' ? 'comprovante' : 'copia';
   document.getElementById('sucessoConteudo').innerHTML = `
     <div class="muted" style="font-size:16px">${p.status === 'entregue' ? '✅ Venda registrada — já entregue (sem cozinha)' : '✅ Pedido enviado para a cozinha'}</div>
     ${p.consumoInterno ? `<div class="tag" style="font-size:16px;font-weight:900;color:#7f1d1d;background:#fee2e2;border-radius:10px;padding:6px 10px;display:inline-block">🍽️ CONSUMO INTERNO — SEM COBRANÇA (ref. ${dinheiro(p.valorReferencia)})</div>` : ''}
@@ -528,8 +536,40 @@ function mostrarSucesso() {
     ${del && pg.forma === 'dinheiro' && pg.trocoPara ? `<div class="troco" style="font-size:20px">Entregador leva troco de ${dinheiro(pg.trocoPara - p.total)}</div>` : ''}
     ${del ? `<a class="btn wa full grande" style="display:block;text-decoration:none;margin-top:12px" target="_blank" id="btnConfirmacao" href="${linkWhats(p.cliente.telefone, mensagemConfirmacao(p))}">💬 Enviar confirmação no WhatsApp</a>` : ''}
     <button class="btn full grande" style="margin-top:16px" onclick="novoPedido()">➕ Novo pedido</button>
-    <button class="btn sec full" style="margin-top:8px" onclick="Impressora.imprimir(ultimo)">🖨️ ${p.status === 'entregue' || pg.forma === 'fiado' ? 'Imprimir comprovante' : 'Imprimir cópia aqui'}</button>`;
+    <button class="btn dark full" style="margin-top:8px" onclick="imprimirNaCozinha(ultimo.id, '${tipoImp}')">🖨️ Imprimir ${tipoImp === 'comprovante' ? 'comprovante' : 'cópia'} na cozinha</button>
+    <div id="impCozStatus"></div>
+    <button class="btn sec sm full" style="margin-top:8px" onclick="Impressora.imprimir(ultimo)">🖨️ Imprimir aqui (neste aparelho)</button>`;
   document.getElementById('sucesso').classList.add('on');
+  renderImpCozinha();
+}
+
+/* ---------------- 🖨️ IMPRIMIR NA COZINHA ----------------
+   Grava no pedido imprimirNaCozinha = { id, tipo, em, por }; a cozinha (logada, com a JP58H conectada) imprime
+   e troca por impressaNaCozinha = { id, tipo, em, por }. Sem a cozinha aberta, o pedido de impressão fica na fila. */
+const impPedidas = {};   // pedidoId → último pedido de impressão feito por este balcão
+async function imprimirNaCozinha(pid, tipo) {
+  if (!pid) return toast('Pedido sem identificação — use Imprimir aqui.');
+  const req = { id: 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), tipo, em: Date.now(), por: Fin.usuario() };
+  try { await DB.atualizarPedido(pid, { imprimirNaCozinha: req }); }
+  catch (e) { return avisarErro(e); }
+  impPedidas[pid] = req;
+  toast('🖨️ Enviado para a impressora da cozinha — fica na fila até a cozinha imprimir.');
+  renderImpCozinha();
+  setTimeout(renderImpCozinha, 20500);
+}
+function renderImpCozinha() {
+  const el = document.getElementById('impCozStatus');
+  if (!el || !ultimo || !document.getElementById('sucesso').classList.contains('on')) return;
+  const r = impPedidas[ultimo.id], p = pedidosHoje.find(x => x.id === ultimo.id), feita = p && p.impressaNaCozinha;
+  el.className = '';
+  if (!r) { el.textContent = ''; return; }
+  if (feita && feita.id === r.id) {
+    el.className = 'ok';
+    el.textContent = `✅ Impresso na cozinha às ${new Date(feita.em).toLocaleTimeString('pt-BR').slice(0, 5)}`;
+  } else if (Date.now() - r.em > 20000) {
+    el.className = 'atraso';
+    el.textContent = '⚠️ Ainda não saiu. Fica na fila até a cozinha imprimir: abra a Cozinha e conecte a JP58H.';
+  } else el.textContent = '⏳ Enviado para a impressora da cozinha…';
 }
 
 function limpar() {

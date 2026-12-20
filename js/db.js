@@ -411,6 +411,34 @@ window.DB = (function () {
     await comCaminho('pedidos/' + id, fs.updateDoc(fs.doc(db, 'pedidos', id), upd));
   }
 
+  /* Pedido de impressão vindo do balcão (pedido.imprimirNaCozinha = { id, tipo, em, por }).
+     A aba da cozinha "reserva" o pedido numa transação antes de imprimir: com duas abas abertas, só uma imprime.
+     Reserva com mais de 2 min (aba que travou/fechou no meio) pode ser tomada por outra. */
+  async function reservarImpressaoCozinha(id, pedidoImpId, aba) {
+    await init();
+    const pode = p => { const r = p && p.imprimirNaCozinha, rv = p && p.reservaImpressao;
+      return !!r && r.id === pedidoImpId && (!rv || rv.id !== pedidoImpId || rv.aba === aba || Date.now() - rv.em > 120000); };
+    const reserva = { id: pedidoImpId, aba, em: Date.now() };
+    if (modo() === 'demo') {
+      const reservar = async () => {
+        const todos = lerTodos();
+        if (!pode(todos[id])) return false;
+        todos[id].reservaImpressao = reserva; gravarTodos(todos);
+        await new Promise(r => setTimeout(r, 300));   // dá tempo da gravação chegar às outras abas
+        return true;
+      };
+      // demonstração: uma aba por vez (no Firebase quem garante é a transação)
+      return navigator.locks ? navigator.locks.request('cdp-impressao', reservar) : reservar();
+    }
+    const ref = fs.doc(db, 'pedidos', id);
+    return comCaminho('pedidos/' + id + ' (impressão)', fs.runTransaction(db, async tx => {
+      const s = await tx.get(ref);
+      if (!s.exists() || !pode(s.data())) return false;
+      tx.update(ref, { reservaImpressao: reserva });
+      return true;
+    }));
+  }
+
   /* ---------------- PRODUTOS / CONFIG / MOVIMENTOS ---------------- */
   async function observarProdutos(cb, erro) {
     await init();
@@ -733,7 +761,7 @@ window.DB = (function () {
   }
 
   return {
-    init, modo, criarPedido, observarPedido, observarPedidosDoDia, observarPedidosFuturos, listarPedidos, ultimoPedidoPorTelefone, listarPedidosPorTelefone, buscarCodigo, observarFila, salvarFila, observarDisponibilidade, salvarDisponibilidade, atualizarPedido,
+    init, modo, criarPedido, observarPedido, observarPedidosDoDia, observarPedidosFuturos, listarPedidos, ultimoPedidoPorTelefone, listarPedidosPorTelefone, buscarCodigo, observarFila, salvarFila, observarDisponibilidade, salvarDisponibilidade, atualizarPedido, reservarImpressaoCozinha,
     observarInsumos, observarFichas, salvarInsumo, salvarFicha, mensagemErro, logErro,
     observarEquipe, salvarMembro, criarLogin, enviarTrocaSenha,
     baixarEstoque, estornarEstoque, observarProdutos, salvarProduto, importarProdutos, observarConfig, salvarConfig,
