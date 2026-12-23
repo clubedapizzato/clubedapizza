@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="img/cdp-icone-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="img/cdp-icone-192.png">
 <link rel="apple-touch-icon" href="img/cdp-icone-180.png">
-<link rel="stylesheet" href="css/app.css?v=20261223">
+<link rel="stylesheet" href="css/app.css?v=20261224">
 <style>
 main{max-width:1400px;padding-bottom:30px}
 .topo .in{max-width:none;flex-wrap:wrap}
@@ -169,16 +169,16 @@ a.lnk{color:#1d4ed8;font-weight:700;text-decoration:none}
 <div class="modal" id="modalMsgs" onclick="if(event.target===this)fecharMsgs()"><div class="box" id="msgsBox"></div></div>
 <div id="toast"></div>
 
-<script src="js/config.js?v=20261223"></script>
-<script src="js/cardapio.js?v=20261223"></script>
-<script src="js/db.js?v=20261223"></script>
-<script src="js/catalogo.js?v=20261223"></script>
-<script src="js/ficha.js?v=20261223"></script>
-<script src="js/impressora.js?v=20261223"></script>
-<script src="js/financeiro.js?v=20261223"></script>
-<script src="js/temporizador.js?v=20261223"></script>
-<script src="js/clientes.js?v=20261223"></script>
-<script src="js/fidelidade.js?v=20261223"></script>
+<script src="js/config.js?v=20261224"></script>
+<script src="js/cardapio.js?v=20261224"></script>
+<script src="js/db.js?v=20261224"></script>
+<script src="js/catalogo.js?v=20261224"></script>
+<script src="js/ficha.js?v=20261224"></script>
+<script src="js/impressora.js?v=20261224"></script>
+<script src="js/financeiro.js?v=20261224"></script>
+<script src="js/temporizador.js?v=20261224"></script>
+<script src="js/clientes.js?v=20261224"></script>
+<script src="js/fidelidade.js?v=20261224"></script>
 <script>
 let pedidos = [];
 let conhecidos = null;          // ids já vistos (para alertar pedidos novos)
@@ -285,6 +285,7 @@ async function assinar() {
     liberarAgendados();
     render();
     atualizarMsgs(primeira);
+    avisosDoCliente(primeira);
     verificarImpressao();
     publicarFila();
   }, e => avisarErro(e));
@@ -387,6 +388,8 @@ function cartao(p) {
     ${p.status === 'nao_entregue' && p.naoEntregue ? `<div class="tag erro" style="font-size:13px;display:block;margin:6px 0">❌ NÃO ENTREGUE: ${esc(p.naoEntregue.motivo)}${p.naoEntregue.obs ? ' — ' + esc(p.naoEntregue.obs) : ''}${p.naoEntregue.em ? ' • ' + new Date(p.naoEntregue.em).toLocaleTimeString('pt-BR').slice(0, 5) : ''}</div>` : ''}
     ${p.obs ? `<div class="aviso" style="margin:4px 0">📝 ${esc(p.obs)}</div>` : ''}
     ${desc ? `<div class="muted">🏷️ Desconto −${dinheiro(desc)}${p.desconto.motivo ? ' (' + esc(p.desconto.motivo) + ')' : ''}</div>` : ''}
+    ${p.status === 'cancelado' && p.canceladoPor === 'cliente' ? `<div class="tag erro" style="font-size:14px;display:block;margin:6px 0">❌ CANCELADO PELO CLIENTE${p.canceladoEm ? ' às ' + new Date(p.canceladoEm).toLocaleTimeString('pt-BR').slice(0, 5) : ''}${pg.confirmado && pg.forma === 'pix' ? ` • 💸 PIX JÁ PAGO: DEVOLVER ${dinheiro(p.total)}` : ''}</div>` : ''}
+    ${p.editadoPeloCliente ? `<div class="tag pend" style="font-size:13px;display:block;margin:6px 0">✏️ EDITADO PELO CLIENTE às ${new Date(p.editadoPeloCliente).toLocaleTimeString('pt-BR').slice(0, 5)}</div>` : ''}
     ${p.editadoEm ? `<div class="muted">✏️ Alterado às ${new Date(p.editadoEm).toLocaleTimeString('pt-BR').slice(0, 5)}</div>` : ''}
     <div><b>Total ${dinheiro(p.total)}</b> ${pgTag}
       ${conferido ? '' : '<span class="tag erro" title="O total enviado não bate com os preços do cardápio">⚠️ CONFERIR VALOR</span>'}
@@ -421,8 +424,8 @@ function editarPedido(id) {
 }
 function fecharEdicao() { document.getElementById('mEditPed').classList.remove('on'); ed = null; }
 const especial = p => ['fiado', 'consumo_interno'].includes((p.pagamento || {}).forma);
-// Depois que a produção começou, o que já estava no pedido não pode ser tirado (só acrescentar)
-const travado = p => p.status !== 'novo';
+// Incluir e excluir em qualquer fase; depois que a produção começou, pede confirmação ao tirar o que já estava no pedido
+const comecou = p => p.status !== 'novo';
 function totaisEd(p) {
   const sub = r2c(Preco.subtotal(ed.itens, p.cortesiaPorPizza || 0)), taxa = Number(p.taxaEntrega) || 0;
   const total = p.consumoInterno ? 0 : Math.max(0, r2c(sub + taxa - (Number(ed.desconto) || 0)));
@@ -444,10 +447,10 @@ function desenharEdicao() {
   document.getElementById('edBox').innerHTML = `
     <h2>✏️ Editar pedido #${p.numero}${p.cliente.nome ? ' — ' + esc(p.cliente.nome) : ''}</h2>
     <h3>Itens</h3>
-    ${travado(p) ? '<div class="muted" style="margin-bottom:4px">🔒 Produção já começou: dá para acrescentar, mas não tirar o que já estava no pedido.</div>' : ''}
-    ${ed.itens.map((it, i) => { const pode = !travado(p) || it.novo || (it.qtd || 1) > (it.qtdOriginal || 0);
+    ${comecou(p) ? '<div class="muted" style="margin-bottom:4px">⚠️ Produção já começou: dá para incluir e tirar itens (confira com quem está preparando).</div>' : ''}
+    ${ed.itens.map((it, i) => {
       return `<div class="linha" style="align-items:center"><span>${Preco.ehSache(it) ? '🥫 ' : ''}${esc(Preco.descricao(it))}${it.novo ? ' <span class="tag info">novo</span>' : ''}<br><span class="muted">${dinheiro(Preco.unitario(it))} cada</span></span>
-      <span style="display:flex;gap:6px;align-items:center;white-space:nowrap">${pode ? `<button class="btn sm sec" onclick="qtdItemEd(${i},-1)">−</button>` : '<span title="Produção já começou: não dá para tirar">🔒</span>'}<b>${it.qtd || 1}</b><button class="btn sm sec" onclick="qtdItemEd(${i},1)">+</button></span></div>`; }).join('') || '<div class="muted">Sem itens.</div>'}
+      <span style="display:flex;gap:6px;align-items:center;white-space:nowrap"><button class="btn sm sec" onclick="qtdItemEd(${i},-1)">−</button><b>${it.qtd || 1}</b><button class="btn sm sec" onclick="qtdItemEd(${i},1)">+</button></span></div>`; }).join('') || '<div class="muted">Sem itens.</div>'}
     <h3 style="margin-top:12px">➕ Acrescentar</h3>
     <div class="chips" style="margin-bottom:8px"><span class="chip ${ed.aba === 'produto' ? 'on' : ''}" onclick="ed.aba='produto';desenharEdicao()">🥤 Bebida / produto</span><span class="chip ${ed.aba === 'pizza' ? 'on' : ''}" onclick="ed.aba='pizza';desenharEdicao()">🍕 Pizza</span></div>
     ${ed.aba === 'produto' ? `<div style="display:flex;gap:6px;flex-wrap:wrap"><select id="edProd" style="flex:1;min-width:200px" onchange="ed.prod=this.value">${opt(prods, ed.prod)}</select>
@@ -473,7 +476,10 @@ function desenharEdicao() {
 }
 function qtdItemEd(i, d) {
   const it = ed.itens[i], p = achar(ed.id);
-  if (d < 0 && p && travado(p) && !it.novo && (it.qtd || 1) <= (it.qtdOriginal || 0)) return toast('Produção já começou: não dá para tirar este item (só acrescentar).');
+  if (d < 0 && p && comecou(p) && !it.novo && (it.qtd || 1) <= (it.qtdOriginal || 0) && (it.qtd || 1) > 1 && !ed.tirarOk) {   // tirar o item inteiro já pede confirmação abaixo
+    if (!confirm(`A produção do pedido #${p.numero} já começou. Tirar "${Preco.descricao(it)}" mesmo assim?`)) return;
+    ed.tirarOk = true;
+  }
   it.qtd = (it.qtd || 1) + d;
   if (it.qtd <= 0) { if (!confirm(`Tirar "${Preco.descricao(it)}" do pedido?`)) { it.qtd = 1; return; } ed.itens.splice(i, 1); }
   ajustarPrimeira(achar(ed.id)); desenharEdicao();
@@ -497,8 +503,6 @@ async function salvarEdicao() {
   const partes = ed.partes.map(x => ({ forma: x.forma, valor: r2c(Number(x.valor) || 0) })).filter((x, i) => i === 0 || x.valor > 0);
   if (!especial(p) && Math.abs(partes.reduce((t, x) => t + x.valor, 0) - total) >= 0.01) return toast('A soma das formas de pagamento precisa fechar o total.');
   if (desc && !ed.motivo.trim() && !confirm('Desconto sem motivo. Salvar mesmo assim?')) return;
-  if (travado(p) && (p.itens || []).some((o, i) => !ed.itens.some(x => !x.novo && x.qtdOriginal === (o.qtd || 1) && Preco.descricao(x) === Preco.descricao(o) && (x.qtd || 1) >= (o.qtd || 1))))
-    return toast('Produção já começou: os itens que já estavam no pedido não podem ser tirados.');
   const itens = ed.itens.map(({ novo, qtdOriginal, ...it }) => it);
   const mudouItens = JSON.stringify(itens) !== JSON.stringify(p.itens);
   const campos = { itens, subtotal: sub, total, desconto: desc ? { valor: desc, motivo: ed.motivo.trim() } : null, editadoEm: Date.now(),
@@ -526,6 +530,21 @@ async function salvarEdicao() {
     fecharEdicao();
     toast(`Pedido #${p.numero} alterado: total ${dinheiro(total)}.${mudouItens && p.impresso ? ' Imprima de novo se precisar (🖨️).' : ''}`);
   } catch (e) { avisarErro(e); b.disabled = false; b.textContent = 'Salvar alterações'; }
+}
+
+/* ---------------- 👤 CLIENTE EDITOU / CANCELOU PELO SITE ----------------
+   Enquanto o pedido está "novo" (Recebido) o cliente pode editar ou cancelar no acompanhamento.
+   Editado volta para impresso: false (o Auto-imprimir imprime de novo); cancelado sai da fila e não imprime. */
+var vistoCliente = null;
+function avisosDoCliente(primeira) {
+  const antes = vistoCliente || {};
+  vistoCliente = {};
+  pedidos.forEach(p => { vistoCliente[p.id] = { ed: p.editadoPeloCliente || 0, canc: p.status === 'cancelado' && p.canceladoPor === 'cliente' }; });
+  if (primeira) return;
+  const canc = pedidos.filter(p => vistoCliente[p.id].canc && antes[p.id] && !antes[p.id].canc);
+  const edit = pedidos.filter(p => !vistoCliente[p.id].canc && vistoCliente[p.id].ed && antes[p.id] && antes[p.id].ed !== vistoCliente[p.id].ed);
+  if (canc.length) { tocar(); toast(`❌ CANCELADO PELO CLIENTE: #${canc.map(p => p.numero + (p.pagamento.forma === 'pix' && p.pagamento.confirmado ? ' (Pix pago: devolver)' : '')).join(', #')}`); }
+  else if (edit.length) { tocar(1); toast(`✏️ Pedido #${edit.map(p => p.numero).join(', #')} editado pelo cliente${elAuto.checked ? ' — imprimindo de novo' : ' — imprima de novo (🖨️)'}`); }
 }
 
 /* ---------------- ⏱️ TEMPORIZADOR (faixa no topo do cartão) ----------------
@@ -700,7 +719,9 @@ async function reabrirLoja() {
 
 /* ---------------- IMPRESSÃO ---------------- */
 function verificarImpressao() {
-  if (elAuto.checked) pedidos.filter(p => p.status === 'novo' && !p.impresso && !naFila.has(p.id) && !Horario.emEspera(p)).forEach(p => { naFila.add(p.id); fila.push(p.id); });
+  // chave = id + hora da edição pelo cliente: pedido editado (impresso: false de novo) entra outra vez na fila
+  const chave = p => p.id + (p.editadoPeloCliente ? ':' + p.editadoPeloCliente : '');
+  if (elAuto.checked) pedidos.filter(p => p.status === 'novo' && !p.impresso && !naFila.has(chave(p)) && !Horario.emEspera(p)).forEach(p => { naFila.add(chave(p)); fila.push(chave(p)); });
   // impressões pedidas pelo balcão: só na JP58H conectada neste aparelho (independe do Auto-imprimir)
   if (Impressora.conectada()) pedidosImpBalcao().forEach(p => {
     const k = 'rq:' + p.id + ':' + p.imprimirNaCozinha.id;
@@ -713,12 +734,12 @@ async function processarFila() {
   if (imprimindo) return;
   imprimindo = true;
   while (fila.length) {
-    const id = fila.shift();
-    if (id.startsWith('rq:')) { await imprimirDoBalcao(id); continue; }
-    const p = achar(id);
-    if (p && !p.impresso && !Horario.emEspera(p)) {
+    const k = fila.shift();
+    if (k.startsWith('rq:')) { await imprimirDoBalcao(k); continue; }
+    const id = k.split(':')[0], p = achar(id);
+    if (p && p.status === 'novo' && !p.impresso && !Horario.emEspera(p)) {   // cancelado enquanto esperava: não imprime
       try { await Impressora.imprimir(p); await DB.atualizarPedido(id, { impresso: true }); }
-      catch (e) { console.error(e); toast('Falha ao imprimir #' + p.numero); naFila.delete(id); }
+      catch (e) { console.error(e); toast('Falha ao imprimir #' + p.numero); naFila.delete(k); }
     }
   }
   imprimindo = false;

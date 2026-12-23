@@ -411,6 +411,38 @@ window.DB = (function () {
     await comCaminho('pedidos/' + id, fs.updateDoc(fs.doc(db, 'pedidos', id), upd));
   }
 
+  /* CLIENTE (site, sem login) altera ou cancela o próprio pedido enquanto ele está "novo" (Recebido).
+     Transação: confere a fase no servidor na hora de gravar. As regras do Firestore também só deixam
+     nessa fase e só nestes campos (itens, valores, obs, pagamento / status → cancelado).
+     Erro com code 'fase': a cozinha já avançou (ou o Pix já foi confirmado, ao editar). */
+  async function alterarPedidoCliente(id, campos, cancelar) {
+    await init();
+    const agora = Date.now();
+    const erro = msg => Object.assign(new Error(msg), { code: 'fase' });
+    const conferir = p => {
+      if (!p || p.origem !== 'site' || p.status !== 'novo') throw erro('Seu pedido já entrou em produção. Para mudar, fale com a loja no WhatsApp.');
+      if (!cancelar && ((p.pagamento || {}).confirmado || !['pix', 'dinheiro', 'cartao'].includes((p.pagamento || {}).forma))) throw erro('O pagamento já foi confirmado pela loja. Para mudar o pedido, fale com a loja no WhatsApp.');
+      return cancelar ? { status: 'cancelado', canceladoEm: agora, canceladoPor: 'cliente', historico: (p.historico || []).concat([{ status: 'cancelado', em: agora }]) }
+        : Object.assign({}, campos, { editadoPeloCliente: agora, impresso: false });   // impresso: false → a cozinha imprime de novo
+    };
+    if (modo() === 'demo') {
+      const todos = lerTodos();
+      Object.assign(todos[id] || {}, conferir(todos[id]));
+      gravarTodos(todos);
+      return;
+    }
+    const ref = fs.doc(db, 'pedidos', id);
+    try {
+      await fs.runTransaction(db, async tx => {
+        const s = await tx.get(ref);
+        tx.update(ref, conferir(s.exists() ? s.data() : null));
+      });
+    } catch (e) {
+      if (e && e.code === 'permission-denied') throw erro('Não foi possível alterar: seu pedido já mudou de fase. Fale com a loja no WhatsApp.');
+      throw e;
+    }
+  }
+
   /* Pedido de impressão vindo do balcão (pedido.imprimirNaCozinha = { id, tipo, em, por }).
      A aba da cozinha "reserva" o pedido numa transação antes de imprimir: com duas abas abertas, só uma imprime.
      Reserva com mais de 2 min (aba que travou/fechou no meio) pode ser tomada por outra. */
@@ -761,7 +793,7 @@ window.DB = (function () {
   }
 
   return {
-    init, modo, criarPedido, observarPedido, observarPedidosDoDia, observarPedidosFuturos, listarPedidos, ultimoPedidoPorTelefone, listarPedidosPorTelefone, buscarCodigo, observarFila, salvarFila, observarDisponibilidade, salvarDisponibilidade, atualizarPedido, reservarImpressaoCozinha,
+    init, modo, criarPedido, observarPedido, observarPedidosDoDia, observarPedidosFuturos, listarPedidos, ultimoPedidoPorTelefone, listarPedidosPorTelefone, buscarCodigo, observarFila, salvarFila, observarDisponibilidade, salvarDisponibilidade, atualizarPedido, reservarImpressaoCozinha, alterarPedidoCliente,
     observarInsumos, observarFichas, salvarInsumo, salvarFicha, mensagemErro, logErro,
     observarEquipe, salvarMembro, criarLogin, enviarTrocaSenha,
     baixarEstoque, estornarEstoque, observarProdutos, salvarProduto, importarProdutos, observarConfig, salvarConfig,
