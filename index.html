@@ -21,7 +21,7 @@
 <meta property="og:image:height" content="1200">
 <meta property="og:image:alt" content="Logo do Clube da Pizza">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="css/app.css?v=20261223">
+<link rel="stylesheet" href="css/app.css?v=20261224">
 <style>
 .codigo{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#1c1917;color:#fff;border-radius:14px;padding:12px 14px;margin:10px 0}
 .codigo b{font-size:28px;letter-spacing:.18em;font-family:ui-monospace,monospace}
@@ -47,6 +47,7 @@
   <div id="avisoDemo" class="aviso hide">⚠️ <b>Modo demonstração:</b> os pedidos só aparecem na cozinha aberta neste mesmo navegador. Configure o Firebase em <code>js/config.js</code> para uso real.</div>
   <div id="avisoHorario" class="aviso hide" style="font-size:15px"></div>
   <div id="meusPedidos" class="okbox hide"></div>
+  <div id="avisoEdicao" class="aviso hide" style="font-size:15px"></div>
 
   <!-- ================= TELA 1: CARDÁPIO ================= -->
   <section id="tela-cardapio">
@@ -67,7 +68,7 @@
       <div id="saches"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="cardDados">
       <h2>👤 Seus dados</h2>
       <label for="nome">Nome</label>
       <input id="nome" autocomplete="name" placeholder="Seu nome">
@@ -76,14 +77,14 @@
       <div class="muted">Você receberá as atualizações do pedido neste WhatsApp.</div>
     </div>
 
-    <div class="card">
+    <div class="card" id="cardEntrega">
       <h2>📍 Entrega</h2>
       <div class="opcoes" id="opcoesEntrega"></div>
 
       <div id="blocoEndereco"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="cardQuando">
       <h2>⏰ Quando?</h2>
       <div id="blocoQuando"></div>
     </div>
@@ -141,12 +142,12 @@
 
 <div id="toast"></div>
 
-<script src="js/config.js?v=20261223"></script>
-<script src="js/cardapio.js?v=20261223"></script>
-<script src="js/pix.js?v=20261223"></script>
-<script src="js/db.js?v=20261223"></script>
-<script src="js/catalogo.js?v=20261223"></script>
-<script src="js/endereco.js?v=20261223"></script>
+<script src="js/config.js?v=20261224"></script>
+<script src="js/cardapio.js?v=20261224"></script>
+<script src="js/pix.js?v=20261224"></script>
+<script src="js/db.js?v=20261224"></script>
+<script src="js/catalogo.js?v=20261224"></script>
+<script src="js/endereco.js?v=20261224"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script>
@@ -159,6 +160,7 @@ let quando = 'agora';           // 'agora' | 'agendar'
 let horaAgendada = null;        // ms do horário escolhido
 let pararObservar = null, pararFila = null;
 let fila = null, pedidoAberto = null;   // fila pública (config/fila) e pedido em acompanhamento
+let editando = null;            // editando o próprio pedido (enquanto Recebido): { id, p, guardado: carrinho/opções de antes }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 document.getElementById('nomeLoja').textContent = '🍕 ' + CONFIG.loja.nome;
@@ -275,6 +277,10 @@ function localEntrega() {
   return tipoEntrega === 'entrega' ? Object.assign({ tipo: tipoEntrega }, Endereco.local()) : { tipo: tipoEntrega };
 }
 function totais() {
+  if (editando) {   // editando pedido já feito: taxa de entrega e desconto continuam os do pedido
+    const p = editando.p, subtotal = Preco.subtotal(carrinho), taxa = p.taxaEntrega == null ? null : Number(p.taxaEntrega) || 0;
+    return { subtotal, taxa, total: Math.max(0, Math.round((subtotal + (taxa || 0) - ((p.desconto && Number(p.desconto.valor)) || 0)) * 100) / 100) };
+  }
   const subtotal = Preco.subtotal(carrinho);
   const taxa = Preco.taxa(localEntrega());   // null = ainda sem localização
   return { subtotal, taxa, total: subtotal + (taxa || 0) };
@@ -328,7 +334,8 @@ function renderResumo() {
     ${sc.qtd ? `<div class="linha"><span>${textoSaches(sc)}</span><span>${sc.valor ? dinheiro(sc.valor) : 'Grátis'}</span></div>` : ''}
     <div class="linha"><span>Subtotal</span><span>${dinheiro(t.subtotal)}</span></div>
     ${tipoEntrega === 'entrega' ? `<div class="linha"><span>Taxa de entrega</span><span>${textoTaxa(t.taxa)}</span></div>` : ''}
-    <div class="linha"><span>${tipoEntrega === 'entrega' ? 'Entrega' : 'Retirada'}</span><span>${quando === 'agendar'
+    ${editando && editando.p.desconto && editando.p.desconto.valor ? `<div class="linha"><span>Desconto</span><span>−${dinheiro(editando.p.desconto.valor)}</span></div>` : ''}
+    <div class="linha"><span>${tipoEntrega === 'entrega' ? 'Entrega' : 'Retirada'}</span><span>${editando ? (editando.p.agendadoPara ? '📅 ' + Horario.textoAgendado(editando.p.agendadoPara) : 'o quanto antes') : quando === 'agendar'
       ? (horaAgendada ? '📅 ' + Horario.textoAgendado(horaAgendada) : '<b style="color:var(--brand)">escolha o horário</b>')
       : 'o quanto antes'}</span></div>
     <div class="linha total"><span>Total</span><span>${dinheiro(t.total)}</span></div>`;
@@ -396,9 +403,10 @@ function atualizar() {
     b.onclick = () => mostrar('checkout');
   } else if (tela === 'checkout') {
     b.disabled = !n;
-    b.textContent = `Confirmar pedido • ${dinheiro(totais().total)}`;
-    b.onclick = enviarPedido;
+    b.textContent = editando ? `Salvar alterações • ${dinheiro(totais().total)}` : `Confirmar pedido • ${dinheiro(totais().total)}`;
+    b.onclick = editando ? salvarEdicaoCliente : enviarPedido;
   }
+  renderAvisoEdicao();
 }
 
 function mostrar(t) {
@@ -409,7 +417,8 @@ function mostrar(t) {
   const mp = document.getElementById('meusPedidos');
   mp.classList.toggle('hide', t !== 'cardapio' || !mp.innerHTML);
   window.scrollTo(0, 0);
-  if (t === 'checkout') { renderOpcoes(); renderQuando(); if (tipoEntrega === 'entrega') Endereco.iniciarMapa(); }
+  ['cardDados', 'cardEntrega', 'cardQuando'].forEach(x => document.getElementById(x).classList.toggle('hide', !!editando));   // na edição: só itens, pagamento e obs
+  if (t === 'checkout') { renderOpcoes(); renderQuando(); if (tipoEntrega === 'entrega' && !editando) Endereco.iniciarMapa(); }
   atualizar();
 }
 
@@ -511,6 +520,8 @@ async function acompanhar(id) {
     pedidoAberto = p;
     if (!p) { el.innerHTML = '<div class="muted">Pedido não encontrado.</div><button class="btn full" style="margin-top:12px" onclick="novoPedido()">Fazer um pedido</button>'; return; }
     if (p.codigo) guardarMeuPedido({ id: p.id || id, numero: p.numero, data: p.data, codigo: p.codigo });
+    if (editando && editando.id === id) editando.p = p;
+    if (editando && editando.id === id && !podeAlterar(p)) { sairEdicao(); acompanhar(id); toast('Seu pedido já entrou em produção. Para mudar, fale com a loja no WhatsApp.'); return; }
     renderAcompanhar();
   });
 }
@@ -612,6 +623,15 @@ function htmlAcompanhar(p) {
     h += `<div class="passos">${fases.map((s, i) =>
       `<div class="passo ${i <= idx ? 'feito' : ''}"><i></i>${STATUS.rotulo(s, p.entrega.tipo)}</div>`).join('')}</div>`;
   }
+  if (podeAlterar(p)) {
+    const pix = p.pagamento.forma === 'pix' && p.pagamento.confirmado, livre = !p.pagamento.confirmado && ['pix', 'dinheiro', 'cartao'].includes(p.pagamento.forma);
+    h += `<div class="aviso" style="font-size:14px">Ainda dá para mudar: enquanto o pedido estiver em <b>Recebido</b>, você pode editar ou cancelar.${pix ? ' Como o Pix já foi pago, para editar fale com a loja; se cancelar, a loja devolve o valor.' : ''}
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+        ${livre ? `<button class="btn sm dark" style="flex:1" onclick="editarMeuPedido()">✏️ Editar pedido</button>` : ''}
+        <button class="btn sm sec" style="flex:1" onclick="cancelarMeuPedido()">❌ Cancelar pedido</button></div></div>`;
+  }
+  if (cancel && p.canceladoPor === 'cliente') h += `<div class="aviso">Você cancelou este pedido${p.canceladoEm ? ' às ' + new Date(p.canceladoEm).toLocaleTimeString('pt-BR').slice(0, 5) : ''}.${p.pagamento.forma === 'pix' && p.pagamento.confirmado ? ` O Pix de ${dinheiro(p.total)} já tinha sido pago: <b>fale com a loja para receber a devolução.</b>` : ''}</div>`;
+  if (p.editadoPeloCliente && !cancel) h += `<div class="muted">✏️ Você alterou este pedido às ${new Date(p.editadoPeloCliente).toLocaleTimeString('pt-BR').slice(0, 5)}.</div>`;
   if (p.status === 'nao_entregue') h += `<div class="aviso" style="background:#fef2f2;border-color:#fecaca;color:#7f1d1d">❌ <b>Não conseguimos entregar seu pedido</b>${p.naoEntregue && p.naoEntregue.motivo ? ` (${esc(p.naoEntregue.motivo.toLowerCase())})` : ''}. Fale com a gente no WhatsApp para combinarmos.
     <a class="btn wa full" style="display:block;text-align:center;text-decoration:none;margin-top:8px" target="_blank" href="${linkWhats(CONFIG.loja.whatsapp, `Olá! Sobre o meu pedido #${p.numero} (${p.cliente.nome}), que não foi entregue.`)}">💬 Falar com a loja</a></div>`;
   if (p.status === 'saiu' && p.entrega.tipo === 'entrega' && p.entregador && p.entregador.nome) h += `<div class="okbox">🛵 Saiu com <b>${esc(p.entregador.nome.split(' ')[0])}</b>${p.rota && p.rota.ordem ? ` • você é a parada nº ${p.rota.ordem}` : ''}.</div>`;
@@ -665,7 +685,76 @@ async function copiarPix() {
     toast('Selecionado — toque em Copiar.');
   }
 }
+/* ---------------- ✏️ EDITAR / ❌ CANCELAR O PRÓPRIO PEDIDO ----------------
+   Só enquanto o pedido do site está "novo" (Recebido). Edição reaproveita o cardápio e o carrinho:
+   itens, observações e pagamento/troco (endereço, taxa e horário continuam os do pedido).
+   Na hora de gravar, DB.alterarPedidoCliente confere a fase no servidor (e as regras do Firestore também). */
+const podeAlterar = p => !!p && p.origem === 'site' && p.status === 'novo';
+function editarMeuPedido() {
+  const p = pedidoAberto; if (!podeAlterar(p)) return;
+  editando = { id: p.id, p, guardado: { carrinho, tipoEntrega, formaPagamento, quando, horaAgendada, obs: val('obs'), troco: val('troco') } };
+  carrinho = p.itens.map(it => Object.assign({}, it, { uid: uid() }));
+  tipoEntrega = p.entrega.tipo; formaPagamento = p.pagamento.forma;
+  document.getElementById('obs').value = p.obs || '';
+  document.getElementById('troco').value = p.pagamento.trocoPara ? String(p.pagamento.trocoPara).replace('.', ',') : '';
+  mostrar('checkout');
+}
+function sairEdicao() {
+  if (!editando) return;
+  const g = editando.guardado;
+  editando = null;
+  ({ carrinho, tipoEntrega, formaPagamento, quando, horaAgendada } = g);
+  document.getElementById('obs').value = g.obs; document.getElementById('troco').value = g.troco;
+}
+function desistirEdicao() { const id = editando && editando.id; sairEdicao(); if (id) acompanhar(id); }
+function renderAvisoEdicao() {
+  const el = document.getElementById('avisoEdicao'), on = !!editando && tela !== 'acompanhar';
+  el.classList.toggle('hide', !on);
+  if (on) el.innerHTML = `✏️ <b>Editando o pedido #${editando.p.numero}</b> — mude os itens, o pagamento ou as observações e toque em <b>Salvar alterações</b>.
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">${tela === 'cardapio' ? `<button class="btn sm dark" onclick="mostrar('checkout')">Ver pedido</button>` : `<button class="btn sm sec" onclick="mostrar('cardapio')">➕ Adicionar do cardápio</button>`}
+    <button class="btn sm sec" onclick="desistirEdicao()">Desistir da edição</button></div>`;
+}
+async function salvarEdicaoCliente() {
+  if (enviando || !editando) return;
+  const p = editando.p;
+  if (!carrinho.some(it => !Preco.ehSache(it))) return toast('O pedido precisa de pelo menos uma pizza ou bebida. Para desistir de tudo, use Cancelar pedido.');
+  const falta = Catalogo.faltas(carrinho)[0];
+  if (falta) return toast(falta.tem ? `Só restam ${falta.tem} de ${falta.nome}. Ajuste a quantidade.` : `${falta.nome} acabou. Retire do pedido.`);
+  const t = totais();
+  let trocoPara = null;
+  if (formaPagamento === 'dinheiro' && val('troco')) {
+    trocoPara = parseFloat(val('troco').replace(/[^\d,.]/g, '').replace(',', '.')) || null;
+    if (trocoPara && trocoPara < t.total) return foco('troco', 'O valor do troco deve ser maior que o total.');
+  }
+  enviando = true;
+  const b = document.getElementById('btnBarra');
+  b.disabled = true; b.textContent = 'Salvando...';
+  try {
+    await DB.alterarPedidoCliente(editando.id, { itens: Catalogo.itensPedido(carrinho), subtotal: t.subtotal, total: t.total, obs: val('obs'),
+      pagamento: { forma: formaPagamento, trocoPara, confirmado: false } });
+    const id = editando.id;
+    sairEdicao(); acompanhar(id);
+    toast('✅ Pedido alterado! A cozinha já recebeu as mudanças.');
+  } catch (e) {
+    console.error(e);
+    if (e && e.code === 'fase') { const id = editando.id; sairEdicao(); acompanhar(id); alert(e.message); }
+    else { toast('Não foi possível salvar. Verifique a internet e tente de novo.'); atualizar(); }
+  } finally { enviando = false; }
+}
+async function cancelarMeuPedido() {
+  const p = pedidoAberto; if (!podeAlterar(p)) return;
+  const pix = p.pagamento.forma === 'pix' && p.pagamento.confirmado;
+  if (!confirm(`Cancelar o pedido #${p.numero}?${pix ? `\n\nO Pix de ${dinheiro(p.total)} já foi pago: depois fale com a loja para receber a devolução.` : ''}`)) return;
+  try {
+    await DB.alterarPedidoCliente(p.id, null, true);
+    toast('Pedido cancelado.');
+  } catch (e) {
+    console.error(e);
+    alert(e && e.code === 'fase' ? e.message : 'Não foi possível cancelar. Verifique a internet e tente de novo.');
+  }
+}
 function novoPedido() {
+  sairEdicao();
   if (pararObservar) { pararObservar(); pararObservar = null; }
   pedidoAberto = null; renderAcompanhar.ultimo = null;
   history.replaceState(null, '', location.pathname);

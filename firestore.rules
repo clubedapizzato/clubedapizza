@@ -42,8 +42,44 @@ service cloud.firestore {
                          && request.resource.data.pagamento.confirmado is bool));
 
       // Mudar status / confirmar Pix / marcar impresso / entregador: só usuário logado.
-      allow update: if request.auth != null;
+      // CLIENTE do site (sem login): só enquanto o pedido está "novo" (Recebido), editar ou cancelar o próprio pedido
+      // (quem tem o link/código; o mesmo que já permite ver o pedido). Endereço, taxa, número e preços não mudam aqui;
+      // a cozinha confere o valor (⚠️ CONFERIR VALOR) como num pedido novo.
+      allow update: if request.auth != null || clienteEdita() || clienteCancela();
       allow delete: if false;
+
+      function recebidoDoSite() {
+        return resource.data.origem == 'site' && resource.data.status == 'novo';
+      }
+      // Editar: itens, valores, observação e forma de pagamento/troco. Volta a "não impresso" (a cozinha imprime de novo).
+      // Não vale depois que a loja confirmou o pagamento.
+      function clienteEdita() {
+        return recebidoDoSite()
+          && resource.data.pagamento.confirmado == false
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['itens', 'subtotal', 'total', 'obs', 'pagamento', 'editadoPeloCliente', 'impresso'])
+          && request.resource.data.impresso == false
+          && request.resource.data.itens is list
+          && request.resource.data.itens.size() > 0
+          && request.resource.data.itens.size() <= 50
+          && request.resource.data.subtotal is number
+          && request.resource.data.total is number
+          && request.resource.data.obs is string
+          && request.resource.data.editadoPeloCliente is number
+          && request.resource.data.pagamento.keys().hasOnly(['forma', 'trocoPara', 'confirmado'])
+          && request.resource.data.pagamento.forma in ['pix', 'dinheiro', 'cartao']
+          && request.resource.data.pagamento.confirmado == false;
+      }
+      // Cancelar: só status → 'cancelado' + 1 linha no histórico (o número do pedido continua).
+      function clienteCancela() {
+        return recebidoDoSite()
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['status', 'historico', 'canceladoEm', 'canceladoPor'])
+          && request.resource.data.status == 'cancelado'
+          && request.resource.data.canceladoPor == 'cliente'
+          && request.resource.data.canceladoEm is number
+          && request.resource.data.historico.size() == resource.data.historico.size() + 1;
+      }
     }
 
     // Código de acompanhamento (ex.: K7P3QX) → id do pedido. O cliente abre pelo código,
